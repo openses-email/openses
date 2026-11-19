@@ -1,0 +1,8 @@
+# Security headers for the dashboard (Cloudflare Workers static assets; other hosts need the same).
+# The script policy allows files only: an inline script or event handler that reached the page
+# through injected HTML does not run.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: script-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'

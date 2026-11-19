@@ -1,0 +1,10 @@
+packages:
+  - apps/api
+  - apps/web
+  - packages/*
+# Install scripts: esbuild fetches its binary; the others are not needed here.
+onlyBuiltDependencies:
+  - esbuild
+ignoredBuiltDependencies:
+  - aws-sdk
+  - workerd

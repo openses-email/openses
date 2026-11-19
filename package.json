@@ -1,0 +1,21 @@
+{
+  "name": "openses",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@10.26.2",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "selfhost": "node scripts/selfhost.mjs",
+    "dev": "pnpm --parallel --filter @openses/api --filter @openses/web dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @openses/db generate",
+    "db:migrate": "pnpm --filter @openses/db migrate"
+  },
+  "devDependencies": {
+    "sst": "^3.19.3"
+  }
+}

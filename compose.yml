@@ -1,0 +1,19 @@
+# Postgres for local development (`pnpm selfhost dev` starts it). Not used by a deployed instance.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: openses
+      POSTGRES_PASSWORD: openses
+      POSTGRES_DB: openses
+    ports:
+      - "6833:5432"
+    volumes:
+      - openses-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openses"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  openses-postgres:
