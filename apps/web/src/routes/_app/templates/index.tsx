@@ -6,9 +6,10 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useDomain } from "@/lib/domain";
 import { relative } from "@/lib/format";
-import { Page, PageHeader, Loading, Empty } from "@/components/page";
+import { Page, PageHeader, Loading, Empty, CardList, CardRow } from "@/components/page";
 import { Pager, pageOf } from "@/components/pager";
 import { ConfirmDialog } from "@/components/form";
+import { TemplateThumb } from "@/components/template-thumb";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -26,35 +27,38 @@ function TemplatesPage() {
 
   return (
     <Page wide>
-      <PageHeader title="Templates" description={<>Reusable subject, HTML and text with <span className="mono">{"{{variables}}"}</span> on <span className="mono text-foreground">{domain?.name}</span>. Used by Send, broadcasts, sequence steps and the API.</>} actions={<Button onClick={() => navigate({ to: "/templates/$id", params: { id: "new" } })}><Plus size={14} /> New template</Button>} />
-      <div className="frame overflow-hidden">
+      <PageHeader title="Templates" description={<>Reusable subject, HTML and text with <span className="mono">{"{{variables}}"}</span> on <span className="mono text-foreground">{domain?.name}</span>. Used by Send, campaigns, automation steps and the API.</>} actions={<Button onClick={() => navigate({ to: "/templates/$id", params: { id: "new" } })}><Plus size={14} /> New template</Button>} />
+      <div className="frame overflow-hidden has-[>ul]:overflow-visible has-[>ul]:rounded-none has-[>ul]:border-0 has-[>ul]:bg-transparent has-[>ul]:shadow-none">
         {!q.data ? <Loading /> : q.data.length === 0 ? <Empty icon={<FileText size={16} />} title="No templates yet" description="Create one here, or POST /v1/templates from your app." action={<Button onClick={() => navigate({ to: "/templates/$id", params: { id: "new" } })}><Plus size={14} /> New template</Button>} /> : (
-          <table className="w-full text-[13.5px]">
-            <thead><tr className="border-b border-border bg-canvas/60 text-left text-[12px] text-muted-foreground"><th className="px-5 py-2.5 font-medium">Name</th><th className="px-3 py-2.5 font-medium">Subject</th><th className="hidden px-3 py-2.5 font-medium md:table-cell">Variables</th><th className="px-3 py-2.5 text-right font-medium">Updated</th><th className="px-3 py-2.5"></th></tr></thead>
-            <tbody className="divide-y divide-border">
-              {pageOf(q.data, page).map((t) => (
-                <tr key={t.id} className="cursor-pointer hover:bg-canvas" onClick={() => navigate({ to: "/templates/$id", params: { id: t.id } })}>
-                  <td className="mono px-5 py-3 font-medium">{t.name}</td>
-                  <td className="max-w-[320px] truncate px-3 py-3 text-foreground/80">{t.subject}</td>
-                  <td className="hidden px-3 py-3 md:table-cell"><div className="flex flex-wrap gap-1">{t.variables.map((v) => <span key={v} className="mono rounded bg-muted px-1.5 py-0.5 text-[11px]">{v}</span>)}</div></td>
-                  <td className="px-3 py-3 text-right text-muted-foreground">{relative(t.updatedAt)}</td>
-                  <td className="px-3 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><MoreHorizontal size={14} /></DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => dup.mutate(t.id)}><Copy size={13} /> Duplicate</DropdownMenuItem>
-                        <DropdownMenuItem className="text-rose" onClick={() => setDel(t.id)}><Trash2 size={13} /> Delete</DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <CardList>
+            {pageOf(q.data, page).map((t) => (
+              <CardRow
+                key={t.id}
+                grow
+                onClick={() => navigate({ to: "/templates/$id", params: { id: t.id } })}
+                leading={<TemplateThumb html={t.html} />}
+                title={<span className="mono">{t.name}</span>}
+                subtitle={t.subject || "No subject"}
+                stats={[
+                  { label: "Variables", wide: true, value: t.variables.length ? <span className="flex flex-wrap gap-1">{t.variables.map((v) => <span key={v} className="mono rounded bg-muted px-1.5 py-0.5 text-[11px] font-normal">{v}</span>)}</span> : <span>—</span>, tone: t.variables.length ? undefined : "muted" },
+                  { label: "Updated", value: relative(t.updatedAt), tone: "muted" },
+                ]}
+                trailing={
+                  <DropdownMenu>
+                    <DropdownMenuTrigger className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Template actions"><MoreHorizontal size={14} /></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => dup.mutate(t.id)}><Copy size={13} /> Duplicate</DropdownMenuItem>
+                      <DropdownMenuItem className="text-rose" onClick={() => setDel(t.id)}><Trash2 size={13} /> Delete</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                }
+              />
+            ))}
+          </CardList>
         )}
         {q.data && <Pager page={page} total={q.data.length} onPage={setPage} />}
       </div>
-      <ConfirmDialog open={!!del} onOpenChange={(v) => !v && setDel(null)} title="Delete this template?" description="Sequence steps and broadcasts that use it keep a copy of what was already sent, but new sends with it fail." onConfirm={() => del && remove.mutate(del)} busy={remove.isPending} />
+      <ConfirmDialog open={!!del} onOpenChange={(v) => !v && setDel(null)} title="Delete this template?" description="Automation steps and campaigns that use it keep a copy of what was already sent, but new sends with it fail." onConfirm={() => del && remove.mutate(del)} busy={remove.isPending} />
     </Page>
   );
 }

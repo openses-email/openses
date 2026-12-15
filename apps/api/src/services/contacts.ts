@@ -1,6 +1,7 @@
 import { and, contacts, count, desc, emails, enrollments, eq, ilike, inArray, or, segments, sql } from "@openses/db";
 import type { Contact } from "@openses/db";
 import { db } from "@/db";
+import { notPrivateInboxMail } from "./emails";
 import { emit } from "@/lib/bus";
 import { ApiError } from "@/lib/errors";
 import { ids } from "@/lib/ids";
@@ -136,7 +137,7 @@ export async function importContacts(accountId: string, domainId: string, rows: 
 /** Recent emails sent to the contact's address. */
 export async function contactEmails(accountId: string, contactId: string, limit = 10) {
   const c = await getContact(accountId, contactId);
-  return db.query.emails.findMany({ where: and(eq(emails.accountId, accountId), sql`${emails.to}::text ilike ${`%${c.email}%`}`), orderBy: desc(emails.createdAt), limit });
+  return db.select().from(emails).where(and(eq(emails.accountId, accountId), notPrivateInboxMail, sql`${emails.to}::text ilike ${`%${c.email}%`}`)).orderBy(desc(emails.createdAt)).limit(limit);
 }
 
 /** Ids of the sequences the contact is or was in, for the detail page and the API. */

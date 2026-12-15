@@ -23,8 +23,27 @@ export async function createSession(c: Context, userId: string): Promise<void> {
   });
 }
 
+/**
+ * A session for the mobile app: the same row as a browser session, handed over as a bearer token
+ * (`Authorization: Bearer ses_…`) instead of a cookie.
+ */
+export async function createTokenSession(userId: string): Promise<{ token: string; expiresAt: Date }> {
+  const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000);
+  const token = ids.session();
+  await db.insert(sessions).values({ id: token, userId, expiresAt });
+  return { token, expiresAt };
+}
+
+/** The session id from the cookie, or from a bearer token that is a session (never an API key). */
+export function sessionIdOf(c: Context): string | undefined {
+  const cookie = getCookie(c, SESSION_COOKIE);
+  if (cookie) return cookie;
+  const bearer = c.req.header("authorization")?.match(/^Bearer\s+(ses_\S+)$/i)?.[1];
+  return bearer;
+}
+
 export async function destroySession(c: Context): Promise<void> {
-  const sessionId = getCookie(c, SESSION_COOKIE);
+  const sessionId = sessionIdOf(c);
   if (sessionId) await db.delete(sessions).where(eq(sessions.id, sessionId));
   deleteCookie(c, SESSION_COOKIE, { path: "/", domain: env.COOKIE_DOMAIN });
 }
@@ -34,7 +53,7 @@ export async function destroySession(c: Context): Promise<void> {
  * v1, so the first membership is the account.
  */
 export async function principalFromSession(c: Context): Promise<Principal | null> {
-  const sessionId = getCookie(c, SESSION_COOKIE);
+  const sessionId = sessionIdOf(c);
   if (!sessionId) return null;
   const row = await db
     .select({ user: users, member: members, account: accounts })

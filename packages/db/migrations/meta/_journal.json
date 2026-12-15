@@ -8,6 +8,55 @@
       "when": 1794946403542,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1795456583733,
+      "tag": "0001_loud_mister_fear",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795479098332,
+      "tag": "0002_private_inboxes",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795482452930,
+      "tag": "0003_push_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795538823344,
+      "tag": "0004_sequence_audience",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795632085235,
+      "tag": "0005_inbox_copies",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795800000000,
+      "tag": "0006_thread_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797130000000,
+      "tag": "0007_user_avatar",
+      "breakpoints": true
     }
   ]
 }

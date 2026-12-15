@@ -7,6 +7,7 @@ import * as inboxes from "@/services/inboxes";
 import * as threads from "@/services/threads";
 import { assertDomain, mainDomains } from "@/auth/scope";
 import { READ, WRITE, type Ctx, tool } from "./tool";
+import { keyAccess } from "@/auth/inbox-access";
 
 type ThreadRow = ReturnType<typeof threads.serializeThread>;
 
@@ -15,21 +16,23 @@ const addressOf = (inbox: Inbox, mains: Domain[]) => `${inbox.localPart}@${mains
 /** Every inbox the key reaches (optionally of one domain), by id. */
 async function inboxesOf(ctx: Ctx, domain?: string) {
   const mains = await mainDomains(ctx, domain);
-  const rows = (await Promise.all(mains.map((d) => inboxes.listInboxes(ctx.account.id, d.id)))).flat();
+  const access = await keyAccess(ctx);
+  const rows = (await Promise.all(mains.map((d) => inboxes.listInboxes(ctx.account.id, d.id, access)))).flat();
   return { mains, rows, address: new Map(rows.map((i) => [i.id, addressOf(i, mains)])) };
 }
 
 /** An inbox named by id or by one of its addresses. */
 async function inboxFor(ctx: Ctx, ref: string): Promise<Inbox> {
   const inbox = ref.includes("@") ? (await inboxes.inboxForAddress(ctx.account.id, ref.trim()))?.inbox : await inboxes.getInbox(ctx.account.id, ref);
-  if (!inbox) throw ApiError.badRequest("inbox_not_found", `${ref} is not an inbox of this account; inboxes_list shows them`);
+  // Private inboxes belong to the people assigned to them; API keys never reach them.
+  if (!inbox || inbox.private) throw ApiError.badRequest("inbox_not_found", `${ref} is not an inbox of this account; inboxes_list shows them`);
   await assertDomain(ctx, inbox.domainId, "inbox");
   return inbox;
 }
 
 const threadSummary = (t: ThreadRow, inbox?: string) => ({
   id: t.id, subject: t.subject, with: t.participantEmail, with_name: t.participants[0] ?? null, inbox: inbox ?? null,
-  snippet: t.snippet, unread: t.unread, archived: t.archived, label: t.label ?? null, updated_at: t.updatedAt,
+  snippet: t.snippet, unread: t.unread, archived: t.archived, spam: t.spam, label: t.label ?? null, updated_at: t.updatedAt,
 });
 
 async function summaryOf(ctx: Ctx, t: ThreadRow) {
@@ -65,6 +68,7 @@ export const inboxTools = [
       q: z.string().optional().describe("Text in the subject or the other party's name or address"),
       unread: z.boolean().optional().describe("Only unread threads"),
       archived: z.boolean().optional().describe("Archived threads instead of open ones"),
+      spam: z.boolean().optional().describe("The spam folder instead of the inbox"),
       limit: z.number().int().positive().max(100).optional().describe("Default 25"),
       offset: z.number().int().min(0).optional().describe("Threads to skip, for paging"),
     }),
@@ -75,7 +79,7 @@ export const inboxTools = [
       const limit = a.limit ?? 25;
       const offset = a.offset ?? 0;
       // One row more than asked for tells whether another page exists.
-      const rows = await threads.listThreads(ctx.account.id, mains.map((d) => d.id), { inboxId: inbox?.id, q: a.q, unread: a.unread, archived: a.archived, limit: limit + 1, offset });
+      const rows = await threads.listThreads(await keyAccess(ctx), ctx.account.id, mains.map((d) => d.id), { inboxId: inbox?.id, q: a.q, unread: a.unread, archived: a.archived, spam: a.spam, limit: limit + 1, offset });
       return {
         threads: rows.slice(0, limit).map((t) => threadSummary(threads.serializeThread(t), address.get(t.inboxId))),
         next_offset: rows.length > limit ? offset + limit : null,
@@ -94,7 +98,7 @@ export const inboxTools = [
       include_quoted: z.boolean().optional().describe("Keep the quoted earlier mail in each message"),
     }),
     run: async (ctx, a) => {
-      const { thread, messages, delivery } = await threads.getThread(ctx.account.id, a.thread_id);
+      const { thread, messages, delivery } = await threads.getThread(await keyAccess(ctx), ctx.account.id, a.thread_id);
       await assertDomain(ctx, thread.domainId, "thread");
       const t = threads.serializeThread(thread, messages, delivery);
       const shown = a.last ? t.messages.slice(-a.last) : t.messages;
@@ -124,11 +128,11 @@ export const inboxTools = [
     access: READ,
     input: z.object({ thread_id: threadId, message_id: z.string().describe("Message id, msg_…"), index: z.number().int().min(0).describe("The attachment's index, as listed with the message") }),
     run: async (ctx, a) => {
-      const { thread, messages } = await threads.getThread(ctx.account.id, a.thread_id);
+      const { thread, messages } = await threads.getThread(await keyAccess(ctx), ctx.account.id, a.thread_id);
       await assertDomain(ctx, thread.domainId, "thread");
       const file = messages.find((m) => m.id === a.message_id)?.attachments[a.index];
       if (!file) throw ApiError.notFound("attachment");
-      return { filename: file.filename, size: file.size, content_type: file.contentType, url: await threads.attachmentLink(ctx.account.id, thread.id, a.message_id, a.index, true), expires_in_seconds: 600 };
+      return { filename: file.filename, size: file.size, content_type: file.contentType, url: await threads.attachmentLink(await keyAccess(ctx), ctx.account.id, thread.id, a.message_id, a.index, true), expires_in_seconds: 600 };
     },
   }),
   tool({
@@ -143,9 +147,9 @@ export const inboxTools = [
       html: z.string().optional().describe("HTML version of the same reply, when formatting matters; text is still required"),
     }),
     run: async (ctx, a) => {
-      const { thread } = await threads.getThread(ctx.account.id, a.thread_id);
+      const { thread } = await threads.getThread(await keyAccess(ctx), ctx.account.id, a.thread_id);
       await assertDomain(ctx, thread.domainId, "thread");
-      return summaryOf(ctx, threads.serializeThread(await threads.reply(ctx.account, thread.id, { text: a.text, html: a.html })));
+      return summaryOf(ctx, threads.serializeThread(await threads.reply(await keyAccess(ctx), ctx.account, thread.id, { text: a.text, html: a.html })));
     },
   }),
   tool({
@@ -165,7 +169,7 @@ export const inboxTools = [
     }),
     run: async (ctx, a) => {
       const inbox = await inboxFor(ctx, a.inbox);
-      const row = await threads.compose(ctx.account, inbox.id, {
+      const row = await threads.compose(await keyAccess(ctx), ctx.account, inbox.id, {
         from: a.inbox.includes("@") ? a.inbox.trim() : undefined, to: a.to, cc: splitAddresses(a.cc), bcc: splitAddresses(a.bcc), subject: a.subject, text: a.text, html: a.html,
       });
       return summaryOf(ctx, threads.serializeThread(row));
@@ -182,13 +186,14 @@ export const inboxTools = [
       thread_id: threadId,
       unread: z.boolean().optional(),
       archived: z.boolean().optional(),
+      spam: z.boolean().optional().describe("true moves the thread to spam; false brings it back and allows its sender"),
       label: z.string().max(40).nullable().optional().describe("A short label; null removes it"),
     }),
     run: async (ctx, { thread_id, ...patch }) => {
-      const { thread } = await threads.getThread(ctx.account.id, thread_id);
+      const { thread } = await threads.getThread(await keyAccess(ctx), ctx.account.id, thread_id);
       await assertDomain(ctx, thread.domainId, "thread");
-      if (!Object.values(patch).some((v) => v !== undefined)) throw ApiError.badRequest("validation_error", "pass unread, archived or label");
-      return summaryOf(ctx, threads.serializeThread(await threads.updateThread(ctx.account.id, thread.id, patch)));
+      if (!Object.values(patch).some((v) => v !== undefined)) throw ApiError.badRequest("validation_error", "pass unread, archived, spam or label");
+      return summaryOf(ctx, threads.serializeThread(await threads.updateThread(await keyAccess(ctx), ctx.account.id, thread.id, patch)));
     },
   }),
 ];

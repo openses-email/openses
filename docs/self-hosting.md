@@ -34,7 +34,7 @@ Everything lives in one AWS account and one region of your choice:
 | Piece | AWS service | What it does |
 |---|---|---|
 | API and dashboard | One Lambda function behind CloudFront | Serves the dashboard, the API, the MCP server and receives SES events, all on one address |
-| Jobs | The same code on a one-minute schedule | Scheduled sends, broadcasts, sequences, webhook deliveries, clean-up |
+| Jobs | The same code on a one-minute schedule | Scheduled sends, campaigns, automation steps, webhook deliveries, clean-up |
 | Tables | A small function run on every deploy | Creates and updates the database tables |
 | Database | Amazon RDS PostgreSQL, if you let setup create it | Your emails, contacts and settings |
 | Secrets | SST's secret store, encrypted in an S3 bucket of yours | The encryption key and the database password |

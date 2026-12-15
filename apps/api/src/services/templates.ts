@@ -80,7 +80,7 @@ export async function renderTemplate(accountId: string, ref: string, variables: 
   if (!t) throw ApiError.notFound(`template "${ref}"`);
   // Variables passed by the sender's own API call are theirs to format. A contact's fields are not.
   const html = t.html ? (contact ? renderHtml(t.html, variables, contact.raw) : render(t.html, variables)) : undefined;
-  return { subject: render(t.subject, variables), html, text: t.text ? render(t.text, variables) : undefined };
+  return { id: t.id, subject: render(t.subject, variables), html, text: t.text ? render(t.text, variables) : undefined };
 }
 
 export function serializeTemplate(row: Template) {

@@ -1,6 +1,7 @@
 /**
  * Optional analytics through Google's gtag.js. Nothing loads and nothing is sent unless the build
- * sets GTAG_ID (for example G-XXXXXXXXXX); see .env.example.
+ * sets GTAG_ID: a Google tag id (G-XXXXXXXXXX), or a Tag Manager container id (GTM-XXXXXXX) whose
+ * own tags decide where page views go. See .env.example.
  *
  * Calls never throw: tracking must not interrupt the product. Event names and property values are
  * fixed tokens; never pass user text, addresses, URLs or ids of customer objects. Page views send
@@ -11,6 +12,8 @@ type Props = Record<string, string | number>;
 
 const raw = (import.meta.env as Record<string, string | undefined>).GTAG_ID ?? "";
 const GTAG_ID = /^[A-Z]{1,4}-[A-Z0-9-]{4,32}$/.test(raw) ? raw : "";
+/** A Tag Manager container: page views go to it as `openses_page` events for its tags to pick up. */
+const CONTAINER = GTAG_ID.startsWith("GTM-");
 
 let started = false;
 let lastPath = "";
@@ -23,7 +26,7 @@ function gtag(..._args: unknown[]): void {
   (w.dataLayer ||= []).push(arguments);
 }
 
-const RESOURCES = new Set(["broadcasts", "contacts", "domains", "emails", "inbox", "segments", "sequences", "templates"]);
+const RESOURCES = new Set(["automations", "campaigns", "contacts", "domains", "emails", "inbox", "mailbox", "segments", "templates"]);
 
 /** `/emails/em_123` becomes `/emails/:id`, so no customer id reaches an analytics service. */
 export function pagePath(pathname: string): string {
@@ -40,7 +43,8 @@ function pageView(): void {
   if (path === lastPath) return;
   const referrer = lastPath ? location.origin + lastPath : document.referrer ? safeOrigin(document.referrer) : "";
   lastPath = path;
-  gtag("event", "page_view", { page_location: location.origin + path, page_path: path, page_title: path, page_referrer: referrer });
+  if (CONTAINER) ((window as Window & { dataLayer?: unknown[] }).dataLayer ||= []).push({ event: "openses_page", page_path: path, page_location: location.origin + path, page_title: path });
+  else gtag("event", "page_view", { page_location: location.origin + path, page_path: path, page_title: path, page_referrer: referrer });
 }
 
 function safeOrigin(url: string): string {
@@ -49,8 +53,11 @@ function safeOrigin(url: string): string {
 
 function run(method: Method, ...args: unknown[]): void {
   // The internal user id only: Google prohibits an email address as User-ID.
-  if (method === "identify") gtag("config", GTAG_ID, { user_id: args[0], update: true, send_page_view: false });
-  else if (method === "resetIdentity") gtag("config", GTAG_ID, { user_id: null, update: true, send_page_view: false });
+  if (method === "identify" || method === "resetIdentity") {
+    const user_id = method === "identify" ? args[0] : null;
+    if (CONTAINER) gtag("set", { user_id });
+    else gtag("config", GTAG_ID, { user_id, update: true, send_page_view: false });
+  }
   else gtag("event", args[0], (args[1] as Props | undefined) ?? {});
 }
 
@@ -62,15 +69,25 @@ export function journey(method: Method, ...args: unknown[]): void {
   } catch { /* Tracking cannot interrupt the product. */ }
 }
 
-/** Starts analytics once, when the build set GTAG_ID. Does nothing otherwise. */
+/** Crawlers, automated browsers and headless default window sizes: no analytics for them. */
+const automated = () =>
+  navigator.webdriver === true ||
+  /bot|crawl|spider|lighthouse|headless|prerender/i.test(navigator.userAgent) ||
+  ["800x600", "1280x1200", "1280x1280", "1600x1600"].includes(`${screen.width}x${screen.height}`);
+
+/** Starts analytics once, when the build set GTAG_ID. Does nothing otherwise, or for bots. */
 export function loadJourney(): void {
-  if (!GTAG_ID || started || typeof document === "undefined") return;
+  if (!GTAG_ID || started || typeof document === "undefined" || automated()) return;
   try {
-    gtag("js", new Date());
-    gtag("config", GTAG_ID, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
+    if (CONTAINER) {
+      ((window as Window & { dataLayer?: unknown[] }).dataLayer ||= []).push({ "gtm.start": Date.now(), event: "gtm.js" });
+    } else {
+      gtag("js", new Date());
+      gtag("config", GTAG_ID, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
+    }
     const script = document.createElement("script");
     script.async = true;
-    script.src = `https://www.googletagmanager.com/gtag/js?id=${GTAG_ID}`;
+    script.src = `https://www.googletagmanager.com/${CONTAINER ? "gtm.js" : "gtag/js"}?id=${GTAG_ID}`;
     document.head.appendChild(script);
     started = true;
     // Identity first, so the first page view and the queued events belong to the user.

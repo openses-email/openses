@@ -5,11 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { auth } from "@/lib/api";
-import { HttpError, localPath } from "@/lib/http";
+import { localPath, errorMessage } from "@/lib/http";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Mark } from "@/components/shell";
+import { LoginShell } from "@/components/login-shell";
 
 export const Route = createFileRoute("/login")({
   validateSearch: (s: Record<string, unknown>) => ({
@@ -41,6 +41,7 @@ function PasswordLogin({ next, error, invite }: { next?: string; error?: string;
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => { if (error) toast.error(error); }, [error]);
 
@@ -59,22 +60,17 @@ function PasswordLogin({ next, error, invite }: { next?: string; error?: string;
       if (invite) go((await auth.join({ token: invite, name, password })).setupCompleted);
       else if (first) { await auth.register({ name, email, password }); go(false); }
       else { await auth.login(email, password); go(true); }
-    } catch (err) { toast.error(err instanceof HttpError ? err.message : "Something went wrong"); } finally { setBusy(false); }
+    } catch (err) { toast.error(errorMessage(err)); setFailed(true); setTimeout(() => setFailed(false), 2200); } finally { setBusy(false); }
   };
 
   const inv = invitation.data;
   const title = invite ? (inv ? `Join ${inv.account}` : "Invitation") : first ? "Set up OpenSES" : "Log in";
   const lead = invite
-    ? (inv ? `You were invited as ${inv.role === "admin" ? "an admin" : "a member"}. Choose a password for ${inv.email}.` : "")
+    ? (inv ? inv.role === "mailbox" ? `Your inbox at ${inv.account} is ready. Choose a password for ${inv.email}.` : `You were invited as ${inv.role === "admin" ? "an admin" : "a member"}. Choose a password for ${inv.email}.` : "")
     : first ? "Create the first login. It owns this instance; you connect AWS in the next step." : "Welcome back.";
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-canvas px-4">
-      <div className="w-full max-w-[380px]">
-        <div className="mb-8 flex items-center gap-2.5">
-          <Mark className="h-8 w-8 rounded-lg" />
-          <span className="text-[16px] font-semibold tracking-tight">OpenSES</span>
-        </div>
+    <LoginShell mood={failed ? "failed" : busy ? "working" : email || password ? "listening" : "idle"}>
         <div className="frame p-7 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
           {methods.isError ? (
             <div className="space-y-3 text-center">
@@ -114,7 +110,6 @@ function PasswordLogin({ next, error, invite }: { next?: string; error?: string;
             </>
           )}
         </div>
-      </div>
-    </div>
+    </LoginShell>
   );
 }

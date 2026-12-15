@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { useDomain, setDomainId } from "@/lib/domain";
 import type { Domain } from "@/lib/types";
 import { compact, dateOnly } from "@/lib/format";
-import { Page, Section, Kv, Loading } from "@/components/page";
+import { Page, PageTabs, Section, Kv, Loading, CardList, CardRow } from "@/components/page";
 import { LinkDomainSection } from "@/components/link-domain";
 import { Dot, Pill } from "@/components/status";
 import { Field, ConfirmDialog, SubdomainInput, isSubdomain } from "@/components/form";
@@ -50,6 +50,7 @@ function DomainDetail() {
   const remove = useMutation({ mutationFn: () => api.removeDomain(id), onSuccess: () => { qc.invalidateQueries({ queryKey: ["domains"] }); navigate({ to: "/domains", search: { add: undefined } }); toast.success("Domain removed from OpenSES. The SES identity was left in place."); } });
   const [fromName, setFromName] = useState<string | null>(null);
   const [del, setDel] = useState(false);
+  const [tab, setTab] = useState<"dns" | "aliases" | "settings">("dns");
   /** Unsaved edit of where mail is received; null shows what is saved. */
   const [recv, setRecv] = useState<{ on: "apex" | "sub"; sub: string } | null>(null);
   const d = q.data;
@@ -69,7 +70,7 @@ function DomainDetail() {
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5"><h1 className="text-[20px] font-semibold tracking-[-0.02em]">{d.name}</h1><Pill tone={d.status === "verified" ? "brand" : d.status === "pending" ? "amber" : "rose"}>{d.status}</Pill>{main ? <Pill tone="violet">Alias of <Link to="/domains/$id" params={{ id: main.id }} className="underline">{main.name}</Link></Pill> : <Pill>Main{aliases.length ? ` · ${aliases.length} alias${aliases.length === 1 ? "" : "es"}` : ""}</Pill>}{d.id === currentId && <Pill tone="brand">current</Pill>}</div>
-          <p className="mt-1 text-[13.5px] text-muted-foreground">SES identity in <span className="mono">{d.region}</span> · added {dateOnly(d.createdAt)}{missing ? ` · ${missing} record${missing > 1 ? "s" : ""} missing` : " · all records verified"}</p>
+          <p className="mt-1 text-[13.5px] text-muted-foreground">SES identity in <span className="font-code">{d.region}</span> · added {dateOnly(d.createdAt)}{missing ? ` · ${missing} record${missing > 1 ? "s" : ""} missing` : " · all records verified"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {!main && d.id !== currentId && <Button size="sm" onClick={() => { setDomainId(d.id); navigate({ to: "/" }); }}><Check size={13} /> Use this domain</Button>}
@@ -80,33 +81,29 @@ function DomainDetail() {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-4">
+          <PageTabs value={tab} onChange={setTab} tabs={[{ id: "dns", label: "DNS records", count: groups.reduce((n, x) => n + x.rows.length, 0) }, { id: "aliases", label: main ? "Addresses" : "Aliases", count: main ? aliasAddresses.length : aliases.length }, { id: "settings", label: "Settings" }]} />
+          {tab === "dns" && <>
           {groups.map(({ g, rows }) => (
             <Section key={g} title={g} description={GROUP_HELP[g]}>
-              <div className="overflow-x-auto">
-                <table className="w-full table-fixed text-[12.5px]">
-                  <colgroup><col className="w-[72px]" /><col /><col /><col className="w-[88px]" /></colgroup>
-                  <thead><tr className="border-b border-border text-left text-[11.5px] text-muted-foreground"><th className="px-5 py-2 font-medium">Type</th><th className="px-3 py-2 font-medium">Name</th><th className="px-3 py-2 font-medium">Value</th><th className="px-5 py-2 text-right font-medium">Status</th></tr></thead>
-                  <tbody className="divide-y divide-border">
-                    {rows.map((r, i) => (
-                      <tr key={i}>
-                        <td className="mono px-5 py-2.5">{r.type}</td>
-                        <td className="px-3 py-2.5"><CopyValue text={r.name} /></td>
-                        <td className="px-3 py-2.5"><CopyValue text={r.value} /></td>
-                        <td className="px-5 py-2.5 text-right"><span className="inline-flex items-center gap-1.5"><Dot ok={r.status === "ok" ? true : r.status === "missing" ? "pending" : false} /> {r.status}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <CardList inset>
+                {rows.map((r, i) => (
+                  <CardRow
+                    key={i}
+                    inset
+                    leading={<span className="font-code inline-flex w-14 justify-center rounded bg-muted px-1.5 py-0.5 text-[11px] text-foreground/80">{r.type}</span>}
+                    title={<CopyValue text={r.name} className="font-code text-[12.5px] font-normal" />}
+                    subtitle={<CopyValue text={r.value} className="font-code text-[12px]" />}
+                    trailing={<span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Dot ok={r.status === "ok" ? true : r.status === "missing" ? "pending" : false} /> {r.status}</span>}
+                  />
+                ))}
+              </CardList>
             </Section>
           ))}
           {!main && <LinkDomainSection domain={d} />}
-        </div>
-
-        <div className="space-y-4">
-          {!main && (
+          </>}
+          {tab === "aliases" && !main && (
             <Section title="Aliases" description="Other domains that share this one's inboxes, contacts and templates." actions={<Button size="sm" variant="outline" onClick={() => navigate({ to: "/domains", search: { add: true, aliasOf: d.id } })}><Plus size={13} /> Add alias</Button>}>
-              {aliases.length === 0 ? <div className="px-5 py-4 text-[12.5px] text-muted-foreground">No aliases yet. Add one to spread broadcasts and sequences across several domains and keep each domain's reputation healthy.</div> : (
+              {aliases.length === 0 ? <div className="px-5 py-4 text-[12.5px] text-muted-foreground">No aliases yet. Add one to spread campaigns and automations across several domains and keep each domain's reputation healthy.</div> : (
                 <ul className="divide-y divide-border">
                   {aliases.map((a) => (
                     <li key={a.id} className="flex items-center gap-3 px-5 py-2.5 text-[13px]">
@@ -120,16 +117,16 @@ function DomainDetail() {
               )}
             </Section>
           )}
-          {main && (
+          {tab === "aliases" && main && (
             <Section title="Addresses on this alias" description={`Mirrors every inbox of ${main.name}. Replies land in the main inbox.`}>
               {aliasAddresses.length === 0 ? <div className="px-5 py-4 text-[12.5px] text-muted-foreground">{main.name} has no inboxes yet.</div> : (
                 <ul className="divide-y divide-border">
-                  {aliasAddresses.map((a) => <li key={a.address} className="flex items-center gap-3 px-5 py-2.5 text-[13px]"><Link2 size={12} className="text-muted-foreground" /><span className="mono">{a.address}</span><span className="ml-auto text-[12px] text-muted-foreground">→ {a.inbox.address}</span></li>)}
+                  {aliasAddresses.map((a) => <li key={a.address} className="flex items-center gap-3 px-5 py-2.5 text-[13px]"><Link2 size={12} className="text-muted-foreground" /><span className="font-code">{a.address}</span><span className="ml-auto text-[12px] text-muted-foreground">→ {a.inbox.address}</span></li>)}
                 </ul>
               )}
             </Section>
           )}
-          <Section title="Settings">
+          {tab === "settings" && <Section title="Settings">
             <div className="border-b border-border p-5">
               <Field label="Workspace" hint={main ? "Detaching keeps the domain and removes its mirrored addresses." : aliases.length ? "A main domain with aliases cannot become an alias itself." : "Make this domain an alias to share inboxes, contacts and templates with another domain."}>
                 <Select value={d.aliasOf ?? "__main__"} onValueChange={(v) => setAlias.mutate(v === "__main__" ? null : v)} disabled={aliases.length > 0 || setAlias.isPending}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="__main__">Separate domain</SelectItem>{mains.map((m) => <SelectItem key={m.id} value={m.id}>Alias of {m.name}</SelectItem>)}</SelectContent></Select>
@@ -144,15 +141,15 @@ function DomainDetail() {
               </Field>
             </div>
             <div className="flex items-start justify-between gap-4 border-t border-border px-5 py-3.5">
-              <div><div className="flex items-center gap-2 text-[13.5px] font-medium"><MousePointerClick size={14} className={d.tracking ? "text-brand" : "text-muted-foreground"} /> Open and click tracking</div><div className="mt-0.5 text-[12.5px] text-muted-foreground">Adds a pixel and rewrites links through <span className="mono">t.{d.name}</span>. Turning it on adds a CNAME to the records above.</div></div>
+              <div><div className="flex items-center gap-2 text-[13.5px] font-medium"><MousePointerClick size={14} className={d.tracking ? "text-brand" : "text-muted-foreground"} /> Open and click tracking</div><div className="mt-0.5 text-[12.5px] text-muted-foreground">Adds a pixel and rewrites links through <span className="font-code">t.{d.name}</span>. Turning it on adds a CNAME to the records above.</div></div>
               <Switch checked={d.tracking} onCheckedChange={(v) => update.mutate({ tracking: v })} />
             </div>
             <div className="flex items-start justify-between gap-4 border-t border-border px-5 py-3.5">
-              <div><div className="flex items-center gap-2 text-[13.5px] font-medium"><Inbox size={14} className={d.inbound ? "text-brand" : "text-muted-foreground"} /> Receiving</div><div className="mt-0.5 text-[12.5px] text-muted-foreground">Creates a receipt rule in SES and adds an MX record. Mail to any address at {d.inboundDomain} lands in your <Link to="/inbox" search={{}} className="underline">inboxes</Link>; messages stay in your S3.</div></div>
+              <div><div className="flex items-center gap-2 text-[13.5px] font-medium"><Inbox size={14} className={d.inbound ? "text-brand" : "text-muted-foreground"} /> Receiving</div><div className="mt-0.5 text-[12.5px] text-muted-foreground">Creates a receipt rule in SES and adds an MX record. Mail to any address at {d.inboundDomain} lands in your <Link to="/mailbox" search={{}} className="underline">inboxes</Link>; messages stay in your S3.</div></div>
               <Switch checked={d.inbound} onCheckedChange={(v) => update.mutate({ inbound: v })} />
             </div>
             <div className="border-t border-border p-5">
-              <Field label="Receive on" hint={recvNow.on === "sub" ? <>The MX record of {d.name} is not touched, so a mailbox provider such as Google Workspace keeps working there. Inboxes still send from <span className="mono">name@{d.name}</span>, with Reply-To <span className="mono">name@{recvNow.sub.trim() || "mail"}.{d.name}</span> so replies come back here.</> : <>The MX record of {d.name} {d.inbound ? "points" : "will point"} at SES. Pick a subdomain if {d.name} already has a mailbox provider.</>}>
+              <Field label="Receive on" hint={recvNow.on === "sub" ? <>The MX record of {d.name} is not touched, so a mailbox provider such as Google Workspace keeps working there. Inboxes still send from <span className="font-code">name@{d.name}</span>, with Reply-To <span className="font-code">name@{recvNow.sub.trim() || "mail"}.{d.name}</span> so replies come back here.</> : <>The MX record of {d.name} {d.inbound ? "points" : "will point"} at SES. Pick a subdomain if {d.name} already has a mailbox provider.</>}>
                 <div className="space-y-2">
                   <Select value={recvNow.on} onValueChange={(v) => setRecv({ ...recvNow, on: v as "apex" | "sub" })}><SelectTrigger className="h-9 w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="apex">The domain itself</SelectItem><SelectItem value="sub">A subdomain</SelectItem></SelectContent></Select>
                   {recvNow.on === "sub" && <SubdomainInput value={recvNow.sub} onChange={(v) => setRecv({ ...recvNow, sub: v })} domain={d.name} />}
@@ -165,7 +162,10 @@ function DomainDetail() {
                 </div>
               </Field>
             </div>
-          </Section>
+          </Section>}
+        </div>
+
+        <div className="space-y-4">
           <Section title="Details">
             <div className="divide-y divide-border px-5">
               <Kv k="Sent, 30 days" v={d.sent30d ? compact(d.sent30d) : "—"} />
@@ -182,7 +182,7 @@ function DomainDetail() {
           </div>
         </div>
       </div>
-      <ConfirmDialog open={del} onOpenChange={setDel} title={`Remove ${d.name}?`} description={main ? "Its mirrored addresses are removed from the main domain's inboxes and it leaves every running send. The SES identity and your DNS records are not touched." : `Its emails, inboxes, contacts, sequences and templates${aliases.length ? ` and its ${aliases.length} alias${aliases.length === 1 ? "" : "es"}` : ""} are deleted from OpenSES. The SES identity and your DNS records are not touched.`} confirmWord={d.name} label="Remove domain" onConfirm={() => remove.mutate()} busy={remove.isPending} />
+      <ConfirmDialog open={del} onOpenChange={setDel} title={`Remove ${d.name}?`} description={main ? "Its mirrored addresses are removed from the main domain's inboxes and it leaves every running send. The SES identity and your DNS records are not touched." : `Its emails, inboxes, contacts, automations and templates${aliases.length ? ` and its ${aliases.length} alias${aliases.length === 1 ? "" : "es"}` : ""} are deleted from OpenSES. The SES identity and your DNS records are not touched.`} confirmWord={d.name} label="Remove domain" onConfirm={() => remove.mutate()} busy={remove.isPending} />
     </Page>
   );
 }

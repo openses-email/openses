@@ -7,8 +7,9 @@
 <h1 align="center">OpenSES</h1>
 
 <p align="center">
-  <strong>The open-source email platform on your own Amazon SES.</strong><br>
-  BYOSES: bring your own SES. You pay Amazon's price and keep your domain reputation.
+  <strong>The open-source email platform for founders, on your own Amazon SES.</strong><br>
+  An open-source alternative to Loops, Resend, SendGrid, Mailgun and Postmark. Bring your own SES:
+  you pay Amazon's price and keep your domain reputation.
 </p>
 
 <p align="center">
@@ -50,15 +51,17 @@ Email goes out through your SES, so there is no markup on sending and no shared 
 | | |
 |---|---|
 | **Send API** | One HTTP call or the SDK, with templates, attachments, scheduling and idempotency keys |
+| **Transactional** | One template per kind (verification code, receipt, password reset), sent with `template` + `variables`, with stats per kind |
 | **Email log** | Every email with its delivery timeline: sent, delivered, opened, bounced, complained |
 | **Webhooks** | Signed events for delivery, bounces, complaints and inbound mail, retried with backoff |
 | **Inbox** | Receive mail on your domain, read it as threads and reply from the dashboard |
 | **Contacts** | Topics for consent, segments built from rules, a hosted unsubscribe page |
-| **Broadcasts** | Newsletters to a segment, paced, with one-click unsubscribe |
-| **Sequences** | Drip campaigns and sales follow-ups that stop when someone replies |
+| **Campaigns** | One email to a segment or topic, now or scheduled, paced, with one-click unsubscribe |
+| **Automations** | Several emails per person over days: onboarding, trial reminders, sales follow-ups that stop when someone replies |
 | **Suppressions** | Bounces and complaints are blocked automatically and mirrored to SES |
 | **Domains** | DKIM, SPF, DMARC and a custom MAIL FROM, with the DNS records listed and checked for you |
 | **AI agents** | An MCP server for Claude, ChatGPT and Cursor to read the inbox, send and check delivery |
+| **AI writer** | Draft and rewrite replies with your own Anthropic, OpenAI or DeepSeek key |
 
 OpenSES is built to be self-hosted by one team, in that team's own AWS account, for its own email.
 An instance has one account and one AWS account (with as many SES regions as you enable). The first
@@ -132,6 +135,7 @@ support development on Open Collective: https://opencollective.com/openses
   apps/web/           # Vite + React dashboard (static build)
   packages/db/        # Drizzle schema, migrations, database client
   packages/ses/       # AWS: credentials, BYODKIM, identities, region provisioning, sending, SNS verification
+  scripts/selfhost.mjs # pnpm selfhost setup | update | doctor | remove
   sst.config.ts       # the whole deployment
   docs/               # self-hosting guide, configuration, troubleshooting
 ```
@@ -199,17 +203,31 @@ under `/v1`.
 
 - `POST /v1/emails` (alias `/v1/emails/send`) takes `from`, `to`, `cc`, `bcc`,
   `reply_to`, `subject`, `html`, `text`, `headers`, `attachments[{filename, content, content_type}]`,
-  `tags`, `scheduled_at`, plus `template` (id or name) with `variables`, and an optional
-  `Idempotency-Key` header. `GET /v1/emails`, `GET /v1/emails/:id`, `POST /v1/emails/:id/cancel`.
+  `tags`, `tag`, `scheduled_at`, plus `template` (id or name) with `variables` (string values), and an
+  optional `Idempotency-Key` header. Send JSON with `Content-Type: application/json`.
+  `GET /v1/emails`, `GET /v1/emails/:id`, `POST /v1/emails/:id/cancel`.
+- `GET /v1/templates?domain=`, `GET /v1/templates/:id`, `PUT /v1/templates` (upsert by name).
 - `POST /v1/contacts` upserts a contact on a domain (`domain`, `email`, `name`, `properties`, `topics`);
   `GET /v1/contacts?domain=`, `GET /v1/contacts/:id`, `POST /v1/contacts/:id/unsubscribe`, `DELETE`.
-- `POST /v1/sequences/:id/enroll` with `contact_id` or `email` (the contact is created when needed).
+- `GET /v1/automations`, `PUT /v1/automations` (upsert with steps), `POST /v1/automations/:id/enroll`
+  with `contact_id` or `email` (the contact is created when needed), `POST /v1/automations/:id/stop`.
+- An automation can be for a segment: `GET /v1/automations/:id/audience` shows who it would email,
+  `POST /v1/automations/:id/enroll-audience` enrolls them all at the automation's speed, and with
+  `exit_on_leave` a contact who stops matching the segment is taken out. `/v1/sequences/*` still
+  works as an alias.
+- `GET /v1/domains`, `GET /v1/topics`, `GET /v1/inboxes`, `GET /v1/threads`, `GET /v1/threads/:id`,
+  `POST /v1/threads/:id/reply`, `PATCH /v1/threads/:id`.
+- `GET`/`POST /v1/suppressions`, `DELETE /v1/suppressions/:email`; `GET`/`POST /v1/webhooks`,
+  `DELETE /v1/webhooks/:id` (these need a `full` key that covers every domain).
+
+The full reference, with examples, is at https://openses.email/docs.
 
 ## Modules
 
 Everything below is per main domain; alias domains share it.
 
 - **Templates**: subject + HTML + text with `{{variables}}`; the variable list is derived on save.
+  Emails sent with a template are grouped by it on the Transactional page.
 - **Webhooks**: account-wide HTTPS endpoints, payload `{ id, type, created_at, data }` with
   event names (`email.delivered`, `email.bounced`, `email.received`, …), signed with
   `X-OpenSES-Signature: t=<unix>,v1=<hex hmac-sha256(secret, "<t>.<body>")>`, retried with backoff
@@ -221,10 +239,10 @@ Everything below is per main domain; alias domains share it.
 - **Contacts, topics, segments**: consent is per topic (no topics = transactional only). Segment
   rules compile to SQL. The hosted preference page lives at `/u/:token`; marketing sends carry
   `List-Unsubscribe` and the RFC 8058 one-click header.
-- **Broadcasts**: audience = segment ∩ topic minus suppressed, frozen into recipient rows when the
+- **Campaigns** (one email each): audience = segment ∩ topic minus suppressed, frozen into recipient rows when the
   send starts, spread round-robin across the chosen sender addresses and paced by the sending speed
   (the jobs runner sends one batch per tick).
-- **Sequences**: ordered steps with delays; enrollments are scheduled as jobs. Sales mode threads
+- **Automations**: ordered steps with delays; enrollments are scheduled as jobs. Sales mode threads
   follow-ups under the first email (`In-Reply-To`, `Re:` subject); marketing mode sends standalone
   emails with unsubscribe links. Triggers: API, contact created, topic subscribed, segment joined.
   A reply to an inbox, or an unsubscribe, ends the enrollment.
@@ -275,7 +293,8 @@ pass its settings through.
 ## Analytics
 
 Off by default: nothing is loaded and nothing is sent. To measure your own instance, set `GTAG_ID`
-(a Google tag id such as `G-XXXXXXXXXX`) before building the dashboard. Page views carry the path
+(a Google tag id such as `G-XXXXXXXXXX`, or a Tag Manager container id such as `GTM-XXXXXXX`)
+before building the dashboard. Page views carry the path
 only, with ids replaced by `:id`, and events carry fixed names, never customer data.
 
 ## License

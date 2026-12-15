@@ -3,7 +3,7 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { env } from "@/env";
 import type { AppEnv } from "@/context";
-import { requireSession } from "@/auth/middleware";
+import { mailboxGate, requireSession } from "@/auth/middleware";
 import { errorHandler } from "@/lib/errors";
 import { authRoutes } from "@/routes/app/auth";
 import { accountRoutes } from "@/routes/app/account";
@@ -24,6 +24,8 @@ import { inboxRoutes, senderRoutes } from "@/routes/app/inboxes";
 import { threadRoutes } from "@/routes/app/threads";
 import { memberRoutes } from "@/routes/app/members";
 import { aiRoutes } from "@/routes/app/ai";
+import { triageRoutes } from "@/routes/app/triage";
+import { pushRoutes } from "@/routes/app/push";
 import { privacyRoutes } from "@/routes/app/privacy";
 import { v1Sequences } from "@/routes/v1/sequences";
 import { registerTriggers } from "@/services/sequences";
@@ -65,6 +67,7 @@ export function createApp() {
   if (ext.authRoutes) dashboard.route("/auth", ext.authRoutes);
   dashboard
     .use("*", requireSession)
+    .use("*", mailboxGate)
     .route("/", accountRoutes)
     .route("/", overviewRoutes)
     .route("/domains", domainRoutes)
@@ -83,6 +86,8 @@ export function createApp() {
     .route("/threads", threadRoutes)
     .route("/members", memberRoutes)
     .route("/ai", aiRoutes)
+    .route("/triage", triageRoutes)
+    .route("/push", pushRoutes)
     .route("/oauth", oauthConsentRoutes)
     .route("/", privacyRoutes)
     .route("/", senderRoutes);
@@ -97,6 +102,8 @@ export function createApp() {
     app.route(`${base}/contacts`, v1Contacts);
     app.route(`${base}/topics`, v1Topics);
     app.route(`${base}/templates`, v1Templates);
+    app.route(`${base}/automations`, v1Sequences);
+    // The name from before Sequences became Automations; kept so existing integrations keep working.
     app.route(`${base}/sequences`, v1Sequences);
     app.route(`${base}/suppressions`, v1Suppressions);
     app.route(`${base}/inboxes`, v1Inboxes);

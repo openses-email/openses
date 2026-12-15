@@ -3,6 +3,7 @@ import type { AppEnv } from "@/context";
 import * as domains from "@/services/domains";
 import * as regions from "@/services/regions";
 import * as stats from "@/services/stats";
+import { inboxAccess } from "@/auth/inbox-access";
 
 export const overviewRoutes = new Hono<AppEnv>()
   .get("/overview/:domainId", async (c) => {
@@ -19,6 +20,6 @@ export const overviewRoutes = new Hono<AppEnv>()
   })
   .get("/stats/:domainId", async (c) => {
     const scope = await stats.domainScope(c.get("account").id, c.req.param("domainId"));
-    const [days, unread] = await Promise.all([stats.dailyStats(scope), stats.unreadThreads(scope)]);
+    const [days, unread] = await Promise.all([stats.dailyStats(scope), stats.unreadThreads(scope, await inboxAccess(c))]);
     return c.json(stats.summarise(days, unread));
   });

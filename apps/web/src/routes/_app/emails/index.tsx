@@ -1,4 +1,4 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Search, Send, Code2, X, Clock } from "lucide-react";
@@ -7,9 +7,10 @@ import { api, type EmailFilter, type SendInput } from "@/lib/api";
 import { useDomain } from "@/lib/domain";
 import type { EmailStatus } from "@/lib/types";
 import { relative, num } from "@/lib/format";
-import { Page, PageHeader, Loading, Empty, Code } from "@/components/page";
+import { Page, PageHeader, Loading, Empty, Code, CardList, CardRow } from "@/components/page";
+import { DefaultAvatar } from "@/components/avatar";
 import { Pager } from "@/components/pager";
-import { StatusBadge, STATUS_META } from "@/components/status";
+import { StatusBadge, STATUS_META, TagChip } from "@/components/status";
 import { Field, DialogActions } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,37 +23,44 @@ import type { Attachment } from "@/lib/types";
 import { API_ORIGIN } from "@/lib/http";
 import { cn } from "@/lib/utils";
 
-type Search = { q?: string; status?: EmailStatus | "all"; tag?: string; from?: string; days?: number; page?: number; compose?: boolean };
+export type EmailSearch = { q?: string; status?: EmailStatus | "all"; tag?: string; from?: string; days?: number; page?: number; compose?: boolean; type?: string };
 export const Route = createFileRoute("/_app/emails/")({
-  validateSearch: (s: Record<string, unknown>): Search => ({
+  validateSearch: (s: Record<string, unknown>): EmailSearch => emailSearch(s),
+  component: () => <EmailsPage />,
+});
+
+export const emailSearch = (s: Record<string, unknown>): EmailSearch => ({
     q: typeof s.q === "string" && s.q ? s.q : undefined,
-    status: (s.status as Search["status"]) || undefined,
+    status: (s.status as EmailSearch["status"]) || undefined,
     tag: typeof s.tag === "string" && s.tag ? s.tag : undefined,
     from: typeof s.from === "string" && s.from ? s.from : undefined,
     days: s.days === 7 || s.days === 30 || s.days === 90 ? s.days : undefined,
     page: typeof s.page === "number" ? s.page : undefined,
     compose: s.compose === true ? true : undefined,
-  }),
-  component: EmailsPage,
-});
+    type: typeof s.type === "string" && s.type ? s.type : undefined,
+  });
 
-const SOURCE_LABEL: Record<string, string> = { api: "API", dashboard: "Dashboard", sequence: "Sequence", broadcast: "Broadcast", inbox: "Inbox" };
+const SOURCE_LABEL: Record<string, string> = { api: "API", dashboard: "Dashboard", sequence: "Automation", broadcast: "Campaign", inbox: "Inbox" };
 
-function EmailsPage() {
-  const search = Route.useSearch();
-  const navigate = useNavigate({ from: "/emails/" });
+/** Activity lists every email; with `transactional`, only what apps send through the API or SMTP, plus one-off sends. */
+export function EmailsPage({ transactional, typeKey }: { transactional?: boolean; typeKey?: string }) {
+  const search = useSearch({ strict: false }) as EmailSearch;
+  const navigate = useNavigate();
   const { id: domainId, domain } = useDomain();
-  const filter: EmailFilter = { q: search.q, status: search.status ?? "all", tag: search.tag, from: search.from, days: search.days, page: search.page ?? 1 };
+  // Transactional: what your app sends through the API or SMTP (codes, receipts, resets), plus one-off sends from here.
+  const filter: EmailFilter = { q: search.q, status: search.status ?? "all", tag: search.tag, from: search.from, days: search.days, source: transactional ? "api,dashboard" : undefined, type: transactional ? search.type : undefined, page: search.page ?? 1 };
   const q = useQuery({ queryKey: ["emails", domainId, filter], queryFn: () => api.emails(domainId, filter), placeholderData: (p) => p, enabled: !!domainId });
   const tags = useQuery({ queryKey: ["emailTags", domainId], queryFn: () => api.emailTags(domainId), enabled: !!domainId });
+  const types = useQuery({ queryKey: ["emailTypes", domainId], queryFn: () => api.emailTypes(domainId), enabled: !!domainId && !!typeKey });
+  const typeName = typeKey ? types.data?.find((t) => t.key === typeKey)?.name ?? "Transactional" : null;
   const froms = useQuery({ queryKey: ["fromAddresses", domainId], queryFn: () => api.fromAddresses(domainId), enabled: !!domainId });
-  const set = (patch: Partial<Search>) => navigate({ search: (s) => ({ ...s, page: undefined, ...patch }) });
+  const set = (patch: Partial<EmailSearch>) => navigate({ to: ".", search: (s: EmailSearch) => ({ ...s, page: undefined, ...patch }) });
   const d = q.data;
   const filtered = !!(search.q || search.status || search.tag || search.from || search.days);
 
   return (
     <Page wide>
-      <PageHeader title="Emails" description={<>Every email sent from <span className="mono text-foreground">{domain?.name}</span> through your SES, with its full event timeline.</>} actions={<Button onClick={() => set({ compose: true })}><Send size={14} /> Send an email</Button>} />
+      <PageHeader title={typeName ?? (transactional ? "Transactional" : "Activity")} description={transactional ? <>Emails your app sends from <span className="mono text-foreground">{domain?.name}</span> through the API or SMTP: verification codes, receipts, password resets. Each has its full event timeline.</> : <>Every email sent from <span className="mono text-foreground">{domain?.name}</span> through your SES, with its full event timeline.</>} actions={<Button onClick={() => set({ compose: true })}><Send size={14} /> Send an email</Button>} />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-[280px]">
@@ -89,45 +97,33 @@ function EmailsPage() {
             <SelectItem value="90">Last 90 days</SelectItem>
           </SelectContent>
         </Select>
-        {filtered && <Button variant="ghost" size="sm" className="h-9 text-muted-foreground" onClick={() => navigate({ search: {} })}><X size={13} /> Clear</Button>}
+        {filtered && <Button variant="ghost" size="sm" className="h-9 text-muted-foreground" onClick={() => navigate({ to: ".", search: {} })}><X size={13} /> Clear</Button>}
         {d && <span className="ml-auto text-[12.5px] text-muted-foreground">{num(d.total)} emails</span>}
       </div>
 
-      <div className="frame overflow-hidden">
+      <div className="frame overflow-hidden has-[>ul]:overflow-visible has-[>ul]:rounded-none has-[>ul]:border-0 has-[>ul]:bg-transparent has-[>ul]:shadow-none">
         {!d ? <Loading /> : d.rows.length === 0 ? (
-          <Empty icon={<Send size={16} />} title={filtered ? "No emails match" : "No emails yet"} description={filtered ? "Try another filter." : "Send your first email from here or with the API."} action={!filtered ? <Button onClick={() => set({ compose: true })}><Send size={14} /> Send an email</Button> : undefined} />
+          <Empty icon={<Send size={16} />} mood={filtered ? "curious" : "sleeping"} title={filtered ? "No emails match" : "No emails yet"} description={filtered ? "Try another filter." : "Send your first email from here or with the API."} action={!filtered ? <Button onClick={() => set({ compose: true })}><Send size={14} /> Send an email</Button> : undefined} />
         ) : (
-          <table className="w-full text-[13.5px]">
-            <thead>
-              <tr className="border-b border-border bg-canvas/60 text-left text-[12px] text-muted-foreground">
-                <th className="px-5 py-2.5 font-medium">To</th>
-                <th className="px-3 py-2.5 font-medium">Subject</th>
-                <th className="px-3 py-2.5 font-medium">Status</th>
-                <th className="hidden px-3 py-2.5 font-medium md:table-cell">From</th>
-                <th className="hidden px-3 py-2.5 font-medium lg:table-cell">Tag / source</th>
-                <th className="px-5 py-2.5 text-right font-medium">Time</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {d.rows.map((e) => (
-                <tr key={e.id} className="group cursor-pointer hover:bg-canvas" onClick={() => navigate({ to: "/emails/$id", params: { id: e.id } })}>
-                  <td className="max-w-[220px] truncate px-5 py-2.5 font-medium">{e.to}</td>
-                  <td className="max-w-[320px] truncate px-3 py-2.5 text-foreground/80">{e.subject}</td>
-                  <td className="px-3 py-2.5"><StatusBadge status={e.status} /></td>
-                  <td className="hidden max-w-[180px] truncate px-3 py-2.5 text-muted-foreground md:table-cell">{e.from}</td>
-                  <td className="hidden px-3 py-2.5 lg:table-cell">
-                    <span className="inline-flex items-center gap-1.5">
-                      {e.tag && <span className="mono rounded bg-muted px-1.5 py-0.5 text-[11.5px]">{e.tag}</span>}
-                      <span className="text-[12px] text-muted-foreground">{SOURCE_LABEL[e.source]}</span>
-                    </span>
-                  </td>
-                  <td className="px-5 py-2.5 text-right text-muted-foreground">{e.status === "scheduled" && e.scheduledFor ? relative(e.scheduledFor) : relative(e.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <CardList>
+            {d.rows.map((e) => (
+              <CardRow
+                key={e.id}
+                onClick={() => navigate({ to: "/emails/$id", params: { id: e.id } })}
+                leading={<DefaultAvatar seed={e.to.toLowerCase()} className="h-8 w-8 bg-muted" />}
+                title={e.subject || <span className="text-muted-foreground">(no subject)</span>}
+                badges={<StatusBadge status={e.status} />}
+                subtitle={<>To <span className="text-foreground/80">{e.to}</span> · from {e.from}</>}
+                stats={[
+                  { label: "Tag", value: e.tag ? <TagChip tag={e.tag} className="max-w-[110px]" /> : <span>—</span>, tone: e.tag ? undefined : "muted" },
+                  { label: "Source", value: SOURCE_LABEL[e.source] ?? e.source, tone: "muted" as const },
+                  { label: e.status === "scheduled" && e.scheduledFor ? "Sends" : "Sent", value: e.status === "scheduled" && e.scheduledFor ? relative(e.scheduledFor) : relative(e.createdAt), tone: "muted" as const },
+                ]}
+              />
+            ))}
+          </CardList>
         )}
-        {d && <Pager page={d.page} total={d.total} pageSize={d.pageSize} onPage={(page) => navigate({ search: (s) => ({ ...s, page: page > 1 ? page : undefined }) })} />}
+        {d && <Pager page={d.page} total={d.total} pageSize={d.pageSize} onPage={(page) => navigate({ to: ".", search: (s: EmailSearch) => ({ ...s, page: page > 1 ? page : undefined }) })} />}
       </div>
 
       <ComposeDialog open={!!search.compose} onClose={() => set({ compose: undefined })} />
@@ -155,6 +151,7 @@ function ComposeDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const [bcc, setBcc] = useState("");
   const [subject, setSubject] = useState("");
   const [html, setHtml] = useState("");
+  const [tplOrig, setTplOrig] = useState<{ subject: string; html: string } | null>(null);
   const [templateId, setTemplateId] = useState<string>("");
   const [vars, setVars] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<Attachment[]>([]);
@@ -182,10 +179,10 @@ function ComposeDialog({ open, onClose }: { open: boolean; onClose: () => void }
 
   const tpl = templates.data?.find((t) => t.id === templateId);
   const pickTemplate = (id: string) => {
-    if (id === NONE) { setTemplateId(""); setVars({}); return; }
+    if (id === NONE) { setTemplateId(""); setVars({}); setTplOrig(null); return; }
     const t = templates.data?.find((x) => x.id === id);
     setTemplateId(id);
-    if (t) { setSubject(t.subject); setHtml(t.html); setVars(Object.fromEntries(t.variables.map((v) => [v, ""]))); }
+    if (t) { setSubject(t.subject); setHtml(t.html); setTplOrig({ subject: t.subject, html: t.html }); setVars(Object.fromEntries(t.variables.map((v) => [v, ""]))); }
   };
   const finalHtml = useMemo(() => Object.entries(vars).reduce((h, [k, v]) => (v ? h.replace(new RegExp(`{{\\s*${k}\\s*}}`, "g"), v) : h), html), [html, vars]);
   const finalSubject = useMemo(() => Object.entries(vars).reduce((h, [k, v]) => (v ? h.replace(new RegExp(`{{\\s*${k}\\s*}}`, "g"), v) : h), subject), [subject, vars]);
@@ -194,7 +191,10 @@ function ComposeDialog({ open, onClose }: { open: boolean; onClose: () => void }
 
   const payload: SendInput = {
     from: domain ? `${domain.fromName} <${fromAddress}>` : fromAddress, to: to.trim(), cc: cc.trim() || undefined, bcc: bcc.trim() || undefined, replyTo: replyTo.trim() || undefined,
-    subject: finalSubject, html: finalHtml, text: stripHtml(finalHtml), templateId: templateId || null, variables: templateId ? vars : undefined,
+    ...(templateId && tplOrig && subject === tplOrig.subject && html === tplOrig.html
+      ? { subject: "" } // unedited template: the server renders it, fallbacks included
+      : { subject: finalSubject, html: finalHtml, text: stripHtml(finalHtml) }),
+    templateId: templateId || null, variables: templateId ? Object.fromEntries(Object.entries(vars).filter(([, v]) => v)) : undefined,
     tag: tag.trim() || undefined, sendAt: later && sendAt ? new Date(sendAt).toISOString() : undefined, attachments: files,
   };
   const valid = !!fromAddress.includes("@") && to.includes("@") && !!subject.trim() && !bodyEmpty && (!later || !!sendAt) && totalSize <= MAX_TOTAL;

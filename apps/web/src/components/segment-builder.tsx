@@ -1,5 +1,6 @@
 // Rule builder shared by "New segment" and "Edit segment". Rules are ANDed.
 import { useEffect, useState } from "react";
+import { isDemo } from "@/lib/demo";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Plus, X, Loader2, Users } from "lucide-react";
 import { toast } from "sonner";
@@ -48,7 +49,7 @@ function RuleRow({ rule, onChange, onRemove, topics, sequences }: { rule: Segmen
           </Select>
         ) : rule.field === "sequence" ? (
           <Select value={rule.value ?? ""} onValueChange={(v) => onChange({ ...rule, value: v })}>
-            <SelectTrigger className="h-8 min-w-[150px] flex-1 bg-white text-[12.5px]"><SelectValue placeholder="Pick a sequence" /></SelectTrigger>
+            <SelectTrigger className="h-8 min-w-[150px] flex-1 bg-white text-[12.5px]"><SelectValue placeholder="Pick an automation" /></SelectTrigger>
             <SelectContent>{sequences.map((s) => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
           </Select>
         ) : rule.field === "created_at" ? (
@@ -75,8 +76,11 @@ export function SegmentBuilder({ domainId, initial, onSaved, onCancel }: { domai
     let alive = true;
     setCounting(true);
     const t = setTimeout(async () => {
-      const n = await api.previewSegment(domainId, rules);
-      if (alive) { setCount(n); setCounting(false); }
+      try {
+        const n = isDemo() ? 12 : await api.previewSegment(domainId, rules);
+        if (alive) setCount(n);
+      } catch { /* the count is a hint; leave the last one */ }
+      if (alive) setCounting(false);
     }, 300);
     return () => { alive = false; clearTimeout(t); };
   }, [domainId, rules]);
@@ -111,10 +115,10 @@ export function SegmentBuilder({ domainId, initial, onSaved, onCancel }: { domai
 export function SegmentDialog({ open, onOpenChange, domainId, initial, onSaved }: { open: boolean; onOpenChange: (v: boolean) => void; domainId: string; initial?: Segment | null; onSaved: (s: Segment) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[640px]">
+      <DialogContent className="sm:max-w-[760px]">
         <DialogHeader>
           <DialogTitle>{initial ? "Edit segment" : "New segment"}</DialogTitle>
-          <DialogDescription>A saved filter over this domain's contacts. Broadcasts send to it; sequences can start when a contact joins it.</DialogDescription>
+          <DialogDescription>A saved filter over this domain's contacts. Campaigns send to it; automations can start when a contact joins it.</DialogDescription>
         </DialogHeader>
         {open && <SegmentBuilder key={initial?.id ?? "new"} domainId={domainId} initial={initial} onSaved={(s) => { onOpenChange(false); onSaved(s); }} onCancel={() => onOpenChange(false)} />}
       </DialogContent>

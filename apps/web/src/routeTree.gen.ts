@@ -10,34 +10,42 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as GoLiveRouteImport } from './routes/go-live'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppApiRouteImport } from './routes/_app/api'
-import { Route as AppInboxRouteImport } from './routes/_app/inbox'
+import { Route as AppMailboxRouteImport } from './routes/_app/mailbox'
+import { Route as AppMobileRouteImport } from './routes/_app/mobile'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSuppressionsRouteImport } from './routes/_app/suppressions'
+import { Route as AppTransactionalRouteImport } from './routes/_app/transactional'
 import { Route as AppWebhooksRouteImport } from './routes/_app/webhooks'
 import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
-import { Route as AppBroadcastsIndexRouteImport } from './routes/_app/broadcasts/index'
-import { Route as AppBroadcastsIdRouteImport } from './routes/_app/broadcasts/$id'
-import { Route as AppBroadcastsNewRouteImport } from './routes/_app/broadcasts/new'
+import { Route as AppAutomationsIndexRouteImport } from './routes/_app/automations/index'
+import { Route as AppAutomationsIdRouteImport } from './routes/_app/automations/$id'
+import { Route as AppCampaignsIndexRouteImport } from './routes/_app/campaigns/index'
+import { Route as AppCampaignsIdRouteImport } from './routes/_app/campaigns/$id'
+import { Route as AppCampaignsNewRouteImport } from './routes/_app/campaigns/new'
 import { Route as AppContactsIndexRouteImport } from './routes/_app/contacts/index'
 import { Route as AppContactsIdRouteImport } from './routes/_app/contacts/$id'
 import { Route as AppDomainsIndexRouteImport } from './routes/_app/domains/index'
 import { Route as AppDomainsIdRouteImport } from './routes/_app/domains/$id'
 import { Route as AppEmailsIndexRouteImport } from './routes/_app/emails/index'
 import { Route as AppEmailsIdRouteImport } from './routes/_app/emails/$id'
-import { Route as AppInboxIndexRouteImport } from './routes/_app/inbox/index'
-import { Route as AppInboxThreadIdRouteImport } from './routes/_app/inbox/$threadId'
+import { Route as AppMailboxIndexRouteImport } from './routes/_app/mailbox/index'
+import { Route as AppMailboxThreadIdRouteImport } from './routes/_app/mailbox/$threadId'
 import { Route as AppSegmentsIdRouteImport } from './routes/_app/segments/$id'
-import { Route as AppSequencesIndexRouteImport } from './routes/_app/sequences/index'
-import { Route as AppSequencesIdRouteImport } from './routes/_app/sequences/$id'
 import { Route as AppTemplatesIndexRouteImport } from './routes/_app/templates/index'
 import { Route as AppTemplatesIdRouteImport } from './routes/_app/templates/$id'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GoLiveRoute = GoLiveRouteImport.update({
+  id: '/go-live',
+  path: '/go-live',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -60,9 +68,14 @@ const AppApiRoute = AppApiRouteImport.update({
   path: '/api',
   getParentRoute: () => AppRoute,
 } as any)
-const AppInboxRoute = AppInboxRouteImport.update({
-  id: '/inbox',
-  path: '/inbox',
+const AppMailboxRoute = AppMailboxRouteImport.update({
+  id: '/mailbox',
+  path: '/mailbox',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMobileRoute = AppMobileRouteImport.update({
+  id: '/mobile',
+  path: '/mobile',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
@@ -75,6 +88,11 @@ const AppSuppressionsRoute = AppSuppressionsRouteImport.update({
   path: '/suppressions',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTransactionalRoute = AppTransactionalRouteImport.update({
+  id: '/transactional',
+  path: '/transactional',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppWebhooksRoute = AppWebhooksRouteImport.update({
   id: '/webhooks',
   path: '/webhooks',
@@ -85,19 +103,29 @@ const OauthConsentRoute = OauthConsentRouteImport.update({
   path: '/oauth/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AppBroadcastsIndexRoute = AppBroadcastsIndexRouteImport.update({
-  id: '/broadcasts/',
-  path: '/broadcasts/',
+const AppAutomationsIndexRoute = AppAutomationsIndexRouteImport.update({
+  id: '/automations/',
+  path: '/automations/',
   getParentRoute: () => AppRoute,
 } as any)
-const AppBroadcastsIdRoute = AppBroadcastsIdRouteImport.update({
-  id: '/broadcasts/$id',
-  path: '/broadcasts/$id',
+const AppAutomationsIdRoute = AppAutomationsIdRouteImport.update({
+  id: '/automations/$id',
+  path: '/automations/$id',
   getParentRoute: () => AppRoute,
 } as any)
-const AppBroadcastsNewRoute = AppBroadcastsNewRouteImport.update({
-  id: '/broadcasts/new',
-  path: '/broadcasts/new',
+const AppCampaignsIndexRoute = AppCampaignsIndexRouteImport.update({
+  id: '/campaigns/',
+  path: '/campaigns/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCampaignsIdRoute = AppCampaignsIdRouteImport.update({
+  id: '/campaigns/$id',
+  path: '/campaigns/$id',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCampaignsNewRoute = AppCampaignsNewRouteImport.update({
+  id: '/campaigns/new',
+  path: '/campaigns/new',
   getParentRoute: () => AppRoute,
 } as any)
 const AppContactsIndexRoute = AppContactsIndexRouteImport.update({
@@ -130,29 +158,19 @@ const AppEmailsIdRoute = AppEmailsIdRouteImport.update({
   path: '/emails/$id',
   getParentRoute: () => AppRoute,
 } as any)
-const AppInboxIndexRoute = AppInboxIndexRouteImport.update({
+const AppMailboxIndexRoute = AppMailboxIndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => AppInboxRoute,
+  getParentRoute: () => AppMailboxRoute,
 } as any)
-const AppInboxThreadIdRoute = AppInboxThreadIdRouteImport.update({
+const AppMailboxThreadIdRoute = AppMailboxThreadIdRouteImport.update({
   id: '/$threadId',
   path: '/$threadId',
-  getParentRoute: () => AppInboxRoute,
+  getParentRoute: () => AppMailboxRoute,
 } as any)
 const AppSegmentsIdRoute = AppSegmentsIdRouteImport.update({
   id: '/segments/$id',
   path: '/segments/$id',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppSequencesIndexRoute = AppSequencesIndexRouteImport.update({
-  id: '/sequences/',
-  path: '/sequences/',
-  getParentRoute: () => AppRoute,
-} as any)
-const AppSequencesIdRoute = AppSequencesIdRouteImport.update({
-  id: '/sequences/$id',
-  path: '/sequences/$id',
   getParentRoute: () => AppRoute,
 } as any)
 const AppTemplatesIndexRoute = AppTemplatesIndexRouteImport.update({
@@ -168,172 +186,191 @@ const AppTemplatesIdRoute = AppTemplatesIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/go-live': typeof GoLiveRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/api': typeof AppApiRoute
-  '/inbox': typeof AppInboxRouteWithChildren
+  '/mailbox': typeof AppMailboxRouteWithChildren
+  '/mobile': typeof AppMobileRoute
   '/settings': typeof AppSettingsRoute
   '/suppressions': typeof AppSuppressionsRoute
+  '/transactional': typeof AppTransactionalRoute
   '/webhooks': typeof AppWebhooksRoute
   '/oauth/consent': typeof OauthConsentRoute
-  '/broadcasts/$id': typeof AppBroadcastsIdRoute
-  '/broadcasts/new': typeof AppBroadcastsNewRoute
+  '/automations/$id': typeof AppAutomationsIdRoute
+  '/campaigns/$id': typeof AppCampaignsIdRoute
+  '/campaigns/new': typeof AppCampaignsNewRoute
   '/contacts/$id': typeof AppContactsIdRoute
   '/domains/$id': typeof AppDomainsIdRoute
   '/emails/$id': typeof AppEmailsIdRoute
-  '/inbox/$threadId': typeof AppInboxThreadIdRoute
+  '/mailbox/$threadId': typeof AppMailboxThreadIdRoute
   '/segments/$id': typeof AppSegmentsIdRoute
-  '/sequences/$id': typeof AppSequencesIdRoute
   '/templates/$id': typeof AppTemplatesIdRoute
-  '/broadcasts/': typeof AppBroadcastsIndexRoute
+  '/automations/': typeof AppAutomationsIndexRoute
+  '/campaigns/': typeof AppCampaignsIndexRoute
   '/contacts/': typeof AppContactsIndexRoute
   '/domains/': typeof AppDomainsIndexRoute
   '/emails/': typeof AppEmailsIndexRoute
-  '/inbox/': typeof AppInboxIndexRoute
-  '/sequences/': typeof AppSequencesIndexRoute
+  '/mailbox/': typeof AppMailboxIndexRoute
   '/templates/': typeof AppTemplatesIndexRoute
 }
 export interface FileRoutesByTo {
+  '/go-live': typeof GoLiveRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/api': typeof AppApiRoute
+  '/mobile': typeof AppMobileRoute
   '/settings': typeof AppSettingsRoute
   '/suppressions': typeof AppSuppressionsRoute
+  '/transactional': typeof AppTransactionalRoute
   '/webhooks': typeof AppWebhooksRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/': typeof AppIndexRoute
-  '/broadcasts/$id': typeof AppBroadcastsIdRoute
-  '/broadcasts/new': typeof AppBroadcastsNewRoute
+  '/automations/$id': typeof AppAutomationsIdRoute
+  '/campaigns/$id': typeof AppCampaignsIdRoute
+  '/campaigns/new': typeof AppCampaignsNewRoute
   '/contacts/$id': typeof AppContactsIdRoute
   '/domains/$id': typeof AppDomainsIdRoute
   '/emails/$id': typeof AppEmailsIdRoute
-  '/inbox/$threadId': typeof AppInboxThreadIdRoute
+  '/mailbox/$threadId': typeof AppMailboxThreadIdRoute
   '/segments/$id': typeof AppSegmentsIdRoute
-  '/sequences/$id': typeof AppSequencesIdRoute
   '/templates/$id': typeof AppTemplatesIdRoute
-  '/broadcasts': typeof AppBroadcastsIndexRoute
+  '/automations': typeof AppAutomationsIndexRoute
+  '/campaigns': typeof AppCampaignsIndexRoute
   '/contacts': typeof AppContactsIndexRoute
   '/domains': typeof AppDomainsIndexRoute
   '/emails': typeof AppEmailsIndexRoute
-  '/inbox': typeof AppInboxIndexRoute
-  '/sequences': typeof AppSequencesIndexRoute
+  '/mailbox': typeof AppMailboxIndexRoute
   '/templates': typeof AppTemplatesIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/go-live': typeof GoLiveRoute
   '/login': typeof LoginRoute
   '/setup': typeof SetupRoute
   '/_app/api': typeof AppApiRoute
-  '/_app/inbox': typeof AppInboxRouteWithChildren
+  '/_app/mailbox': typeof AppMailboxRouteWithChildren
+  '/_app/mobile': typeof AppMobileRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/suppressions': typeof AppSuppressionsRoute
+  '/_app/transactional': typeof AppTransactionalRoute
   '/_app/webhooks': typeof AppWebhooksRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/_app/': typeof AppIndexRoute
-  '/_app/broadcasts/$id': typeof AppBroadcastsIdRoute
-  '/_app/broadcasts/new': typeof AppBroadcastsNewRoute
+  '/_app/automations/$id': typeof AppAutomationsIdRoute
+  '/_app/campaigns/$id': typeof AppCampaignsIdRoute
+  '/_app/campaigns/new': typeof AppCampaignsNewRoute
   '/_app/contacts/$id': typeof AppContactsIdRoute
   '/_app/domains/$id': typeof AppDomainsIdRoute
   '/_app/emails/$id': typeof AppEmailsIdRoute
-  '/_app/inbox/$threadId': typeof AppInboxThreadIdRoute
+  '/_app/mailbox/$threadId': typeof AppMailboxThreadIdRoute
   '/_app/segments/$id': typeof AppSegmentsIdRoute
-  '/_app/sequences/$id': typeof AppSequencesIdRoute
   '/_app/templates/$id': typeof AppTemplatesIdRoute
-  '/_app/broadcasts/': typeof AppBroadcastsIndexRoute
+  '/_app/automations/': typeof AppAutomationsIndexRoute
+  '/_app/campaigns/': typeof AppCampaignsIndexRoute
   '/_app/contacts/': typeof AppContactsIndexRoute
   '/_app/domains/': typeof AppDomainsIndexRoute
   '/_app/emails/': typeof AppEmailsIndexRoute
-  '/_app/inbox/': typeof AppInboxIndexRoute
-  '/_app/sequences/': typeof AppSequencesIndexRoute
+  '/_app/mailbox/': typeof AppMailboxIndexRoute
   '/_app/templates/': typeof AppTemplatesIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/go-live'
     | '/login'
     | '/setup'
     | '/api'
-    | '/inbox'
+    | '/mailbox'
+    | '/mobile'
     | '/settings'
     | '/suppressions'
+    | '/transactional'
     | '/webhooks'
     | '/oauth/consent'
-    | '/broadcasts/$id'
-    | '/broadcasts/new'
+    | '/automations/$id'
+    | '/campaigns/$id'
+    | '/campaigns/new'
     | '/contacts/$id'
     | '/domains/$id'
     | '/emails/$id'
-    | '/inbox/$threadId'
+    | '/mailbox/$threadId'
     | '/segments/$id'
-    | '/sequences/$id'
     | '/templates/$id'
-    | '/broadcasts/'
+    | '/automations/'
+    | '/campaigns/'
     | '/contacts/'
     | '/domains/'
     | '/emails/'
-    | '/inbox/'
-    | '/sequences/'
+    | '/mailbox/'
     | '/templates/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/go-live'
     | '/login'
     | '/setup'
     | '/api'
+    | '/mobile'
     | '/settings'
     | '/suppressions'
+    | '/transactional'
     | '/webhooks'
     | '/oauth/consent'
     | '/'
-    | '/broadcasts/$id'
-    | '/broadcasts/new'
+    | '/automations/$id'
+    | '/campaigns/$id'
+    | '/campaigns/new'
     | '/contacts/$id'
     | '/domains/$id'
     | '/emails/$id'
-    | '/inbox/$threadId'
+    | '/mailbox/$threadId'
     | '/segments/$id'
-    | '/sequences/$id'
     | '/templates/$id'
-    | '/broadcasts'
+    | '/automations'
+    | '/campaigns'
     | '/contacts'
     | '/domains'
     | '/emails'
-    | '/inbox'
-    | '/sequences'
+    | '/mailbox'
     | '/templates'
   id:
     | '__root__'
     | '/_app'
+    | '/go-live'
     | '/login'
     | '/setup'
     | '/_app/api'
-    | '/_app/inbox'
+    | '/_app/mailbox'
+    | '/_app/mobile'
     | '/_app/settings'
     | '/_app/suppressions'
+    | '/_app/transactional'
     | '/_app/webhooks'
     | '/oauth/consent'
     | '/_app/'
-    | '/_app/broadcasts/$id'
-    | '/_app/broadcasts/new'
+    | '/_app/automations/$id'
+    | '/_app/campaigns/$id'
+    | '/_app/campaigns/new'
     | '/_app/contacts/$id'
     | '/_app/domains/$id'
     | '/_app/emails/$id'
-    | '/_app/inbox/$threadId'
+    | '/_app/mailbox/$threadId'
     | '/_app/segments/$id'
-    | '/_app/sequences/$id'
     | '/_app/templates/$id'
-    | '/_app/broadcasts/'
+    | '/_app/automations/'
+    | '/_app/campaigns/'
     | '/_app/contacts/'
     | '/_app/domains/'
     | '/_app/emails/'
-    | '/_app/inbox/'
-    | '/_app/sequences/'
+    | '/_app/mailbox/'
     | '/_app/templates/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  GoLiveRoute: typeof GoLiveRoute
   LoginRoute: typeof LoginRoute
   SetupRoute: typeof SetupRoute
   OauthConsentRoute: typeof OauthConsentRoute
@@ -346,6 +383,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/go-live': {
+      id: '/go-live'
+      path: '/go-live'
+      fullPath: '/go-live'
+      preLoaderRoute: typeof GoLiveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -376,11 +420,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppApiRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/inbox': {
-      id: '/_app/inbox'
-      path: '/inbox'
-      fullPath: '/inbox'
-      preLoaderRoute: typeof AppInboxRouteImport
+    '/_app/mailbox': {
+      id: '/_app/mailbox'
+      path: '/mailbox'
+      fullPath: '/mailbox'
+      preLoaderRoute: typeof AppMailboxRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/mobile': {
+      id: '/_app/mobile'
+      path: '/mobile'
+      fullPath: '/mobile'
+      preLoaderRoute: typeof AppMobileRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings': {
@@ -397,6 +448,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSuppressionsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/transactional': {
+      id: '/_app/transactional'
+      path: '/transactional'
+      fullPath: '/transactional'
+      preLoaderRoute: typeof AppTransactionalRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/webhooks': {
       id: '/_app/webhooks'
       path: '/webhooks'
@@ -411,25 +469,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OauthConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_app/broadcasts/': {
-      id: '/_app/broadcasts/'
-      path: '/broadcasts'
-      fullPath: '/broadcasts/'
-      preLoaderRoute: typeof AppBroadcastsIndexRouteImport
+    '/_app/automations/': {
+      id: '/_app/automations/'
+      path: '/automations'
+      fullPath: '/automations/'
+      preLoaderRoute: typeof AppAutomationsIndexRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/broadcasts/$id': {
-      id: '/_app/broadcasts/$id'
-      path: '/broadcasts/$id'
-      fullPath: '/broadcasts/$id'
-      preLoaderRoute: typeof AppBroadcastsIdRouteImport
+    '/_app/automations/$id': {
+      id: '/_app/automations/$id'
+      path: '/automations/$id'
+      fullPath: '/automations/$id'
+      preLoaderRoute: typeof AppAutomationsIdRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/broadcasts/new': {
-      id: '/_app/broadcasts/new'
-      path: '/broadcasts/new'
-      fullPath: '/broadcasts/new'
-      preLoaderRoute: typeof AppBroadcastsNewRouteImport
+    '/_app/campaigns/': {
+      id: '/_app/campaigns/'
+      path: '/campaigns'
+      fullPath: '/campaigns/'
+      preLoaderRoute: typeof AppCampaignsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/campaigns/$id': {
+      id: '/_app/campaigns/$id'
+      path: '/campaigns/$id'
+      fullPath: '/campaigns/$id'
+      preLoaderRoute: typeof AppCampaignsIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/campaigns/new': {
+      id: '/_app/campaigns/new'
+      path: '/campaigns/new'
+      fullPath: '/campaigns/new'
+      preLoaderRoute: typeof AppCampaignsNewRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/contacts/': {
@@ -474,39 +546,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppEmailsIdRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/inbox/': {
-      id: '/_app/inbox/'
+    '/_app/mailbox/': {
+      id: '/_app/mailbox/'
       path: '/'
-      fullPath: '/inbox/'
-      preLoaderRoute: typeof AppInboxIndexRouteImport
-      parentRoute: typeof AppInboxRoute
+      fullPath: '/mailbox/'
+      preLoaderRoute: typeof AppMailboxIndexRouteImport
+      parentRoute: typeof AppMailboxRoute
     }
-    '/_app/inbox/$threadId': {
-      id: '/_app/inbox/$threadId'
+    '/_app/mailbox/$threadId': {
+      id: '/_app/mailbox/$threadId'
       path: '/$threadId'
-      fullPath: '/inbox/$threadId'
-      preLoaderRoute: typeof AppInboxThreadIdRouteImport
-      parentRoute: typeof AppInboxRoute
+      fullPath: '/mailbox/$threadId'
+      preLoaderRoute: typeof AppMailboxThreadIdRouteImport
+      parentRoute: typeof AppMailboxRoute
     }
     '/_app/segments/$id': {
       id: '/_app/segments/$id'
       path: '/segments/$id'
       fullPath: '/segments/$id'
       preLoaderRoute: typeof AppSegmentsIdRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/sequences/': {
-      id: '/_app/sequences/'
-      path: '/sequences'
-      fullPath: '/sequences/'
-      preLoaderRoute: typeof AppSequencesIndexRouteImport
-      parentRoute: typeof AppRoute
-    }
-    '/_app/sequences/$id': {
-      id: '/_app/sequences/$id'
-      path: '/sequences/$id'
-      fullPath: '/sequences/$id'
-      preLoaderRoute: typeof AppSequencesIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/templates/': {
@@ -526,63 +584,67 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface AppInboxRouteChildren {
-  AppInboxThreadIdRoute: typeof AppInboxThreadIdRoute
-  AppInboxIndexRoute: typeof AppInboxIndexRoute
+interface AppMailboxRouteChildren {
+  AppMailboxThreadIdRoute: typeof AppMailboxThreadIdRoute
+  AppMailboxIndexRoute: typeof AppMailboxIndexRoute
 }
 
-const AppInboxRouteChildren: AppInboxRouteChildren = {
-  AppInboxThreadIdRoute: AppInboxThreadIdRoute,
-  AppInboxIndexRoute: AppInboxIndexRoute,
+const AppMailboxRouteChildren: AppMailboxRouteChildren = {
+  AppMailboxThreadIdRoute: AppMailboxThreadIdRoute,
+  AppMailboxIndexRoute: AppMailboxIndexRoute,
 }
 
-const AppInboxRouteWithChildren = AppInboxRoute._addFileChildren(
-  AppInboxRouteChildren,
+const AppMailboxRouteWithChildren = AppMailboxRoute._addFileChildren(
+  AppMailboxRouteChildren,
 )
 
 interface AppRouteChildren {
   AppApiRoute: typeof AppApiRoute
-  AppInboxRoute: typeof AppInboxRouteWithChildren
+  AppMailboxRoute: typeof AppMailboxRouteWithChildren
+  AppMobileRoute: typeof AppMobileRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppSuppressionsRoute: typeof AppSuppressionsRoute
+  AppTransactionalRoute: typeof AppTransactionalRoute
   AppWebhooksRoute: typeof AppWebhooksRoute
   AppIndexRoute: typeof AppIndexRoute
-  AppBroadcastsIdRoute: typeof AppBroadcastsIdRoute
-  AppBroadcastsNewRoute: typeof AppBroadcastsNewRoute
+  AppAutomationsIdRoute: typeof AppAutomationsIdRoute
+  AppCampaignsIdRoute: typeof AppCampaignsIdRoute
+  AppCampaignsNewRoute: typeof AppCampaignsNewRoute
   AppContactsIdRoute: typeof AppContactsIdRoute
   AppDomainsIdRoute: typeof AppDomainsIdRoute
   AppEmailsIdRoute: typeof AppEmailsIdRoute
   AppSegmentsIdRoute: typeof AppSegmentsIdRoute
-  AppSequencesIdRoute: typeof AppSequencesIdRoute
   AppTemplatesIdRoute: typeof AppTemplatesIdRoute
-  AppBroadcastsIndexRoute: typeof AppBroadcastsIndexRoute
+  AppAutomationsIndexRoute: typeof AppAutomationsIndexRoute
+  AppCampaignsIndexRoute: typeof AppCampaignsIndexRoute
   AppContactsIndexRoute: typeof AppContactsIndexRoute
   AppDomainsIndexRoute: typeof AppDomainsIndexRoute
   AppEmailsIndexRoute: typeof AppEmailsIndexRoute
-  AppSequencesIndexRoute: typeof AppSequencesIndexRoute
   AppTemplatesIndexRoute: typeof AppTemplatesIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppApiRoute: AppApiRoute,
-  AppInboxRoute: AppInboxRouteWithChildren,
+  AppMailboxRoute: AppMailboxRouteWithChildren,
+  AppMobileRoute: AppMobileRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppSuppressionsRoute: AppSuppressionsRoute,
+  AppTransactionalRoute: AppTransactionalRoute,
   AppWebhooksRoute: AppWebhooksRoute,
   AppIndexRoute: AppIndexRoute,
-  AppBroadcastsIdRoute: AppBroadcastsIdRoute,
-  AppBroadcastsNewRoute: AppBroadcastsNewRoute,
+  AppAutomationsIdRoute: AppAutomationsIdRoute,
+  AppCampaignsIdRoute: AppCampaignsIdRoute,
+  AppCampaignsNewRoute: AppCampaignsNewRoute,
   AppContactsIdRoute: AppContactsIdRoute,
   AppDomainsIdRoute: AppDomainsIdRoute,
   AppEmailsIdRoute: AppEmailsIdRoute,
   AppSegmentsIdRoute: AppSegmentsIdRoute,
-  AppSequencesIdRoute: AppSequencesIdRoute,
   AppTemplatesIdRoute: AppTemplatesIdRoute,
-  AppBroadcastsIndexRoute: AppBroadcastsIndexRoute,
+  AppAutomationsIndexRoute: AppAutomationsIndexRoute,
+  AppCampaignsIndexRoute: AppCampaignsIndexRoute,
   AppContactsIndexRoute: AppContactsIndexRoute,
   AppDomainsIndexRoute: AppDomainsIndexRoute,
   AppEmailsIndexRoute: AppEmailsIndexRoute,
-  AppSequencesIndexRoute: AppSequencesIndexRoute,
   AppTemplatesIndexRoute: AppTemplatesIndexRoute,
 }
 
@@ -590,6 +652,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  GoLiveRoute: GoLiveRoute,
   LoginRoute: LoginRoute,
   SetupRoute: SetupRoute,
   OauthConsentRoute: OauthConsentRoute,

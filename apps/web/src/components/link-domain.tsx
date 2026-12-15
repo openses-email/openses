@@ -5,18 +5,18 @@ import { Link } from "@tanstack/react-router";
 import { useDomain } from "@/lib/domain";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { HttpError } from "@/lib/http";
+import { errorMessage } from "@/lib/http";
 import type { Domain } from "@/lib/types";
-import { Section } from "@/components/page";
+import { Section, CardList, CardRow } from "@/components/page";
 import { Dot, Pill } from "@/components/status";
 import { ConfirmDialog, SubdomainInput } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { CopyValue } from "@/components/copy-value";
 
-const fail = (err: unknown) => toast.error(err instanceof HttpError ? err.message : "Something went wrong");
+const fail = (err: unknown) => toast.error(errorMessage(err));
 
 /** The risk of sending marketing email without a link domain, in one sentence. Shared with the send screens. */
-export const NO_LINK_DOMAIN_WARNING = "Without a link domain, unsubscribe links point to a domain shared with other senders, so your broadcasts are much more likely to land in spam.";
+export const NO_LINK_DOMAIN_WARNING = "Without a link domain, unsubscribe links point to a domain shared with other senders, so your campaigns are much more likely to land in spam.";
 
 /**
  * Link domain: unsubscribe links on a subdomain of the customer's own domain, served by a
@@ -49,7 +49,7 @@ export function LinkDomainSection({ domain }: { domain: Domain }) {
   return (
     <Section
       title={<span className="inline-flex items-center gap-2">Link domain {status}</span>}
-      description="Unsubscribe links in your broadcasts and sequences use your own subdomain, served from your AWS account."
+      description="Unsubscribe links in your campaigns and automations use your own subdomain, served from your AWS account."
       actions={link.host && link.status !== "removing" ? <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={() => setConfirm(true)}>Remove</Button> : undefined}
     >
       {!link.host && (
@@ -78,21 +78,20 @@ export function LinkDomainSection({ domain }: { domain: Domain }) {
             </ol>
           )}
           {link.records.length > 0 && link.status !== "removing" && (
-            <div className="overflow-x-auto rounded-md border border-border">
-              <table className="w-full table-fixed text-[12px]">
-                <colgroup><col className="w-[64px]" /><col /><col /><col className="w-[84px]" /></colgroup>
-                <thead><tr className="border-b border-border text-left text-[11.5px] text-muted-foreground"><th className="px-3 py-2 font-medium">Type</th><th className="px-3 py-2 font-medium">Name</th><th className="px-3 py-2 font-medium">Value</th><th className="px-3 py-2 text-right font-medium">Status</th></tr></thead>
-                <tbody className="divide-y divide-border">
-                  {link.records.map((r) => (
-                    <tr key={r.purpose}>
-                      <td className="mono px-3 py-2">{r.type}</td>
-                      <td className="px-3 py-2"><CopyValue text={r.name} /></td>
-                      <td className="px-3 py-2"><CopyValue text={r.value} /></td>
-                      <td className="px-3 py-2 text-right"><span className="inline-flex items-center justify-end gap-1.5"><Dot ok={r.ok ? true : "pending"} className="shrink-0" /> <span title={r.ok ? "Found in DNS" : r.auto ? "OpenSES added it in Route 53; waiting for DNS" : "Add this record at your DNS provider"}>{r.ok ? "ok" : r.auto ? "added" : "missing"}</span></span></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div className="overflow-hidden rounded-md border border-border">
+              <CardList inset>
+                {link.records.map((r) => (
+                  <CardRow
+                    key={r.purpose}
+                    inset
+                    className="sm:px-4"
+                    leading={<span className="font-code inline-flex w-14 justify-center rounded bg-muted px-1.5 py-0.5 text-[11px] text-foreground/80">{r.type}</span>}
+                    title={<CopyValue text={r.name} className="font-code text-[12.5px] font-normal" />}
+                    subtitle={<CopyValue text={r.value} className="font-code text-[12px]" />}
+                    trailing={<span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Dot ok={r.ok ? true : "pending"} className="shrink-0" /> <span title={r.ok ? "Found in DNS" : r.auto ? "OpenSES added it in Route 53; waiting for DNS" : "Add this record at your DNS provider"}>{r.ok ? "ok" : r.auto ? "added" : "missing"}</span></span>}
+                  />
+                ))}
+              </CardList>
             </div>
           )}
           {link.error && <p className="flex gap-2 rounded-md bg-rose-soft px-3 py-2.5 text-[12.5px] text-rose"><TriangleAlert size={14} className="mt-0.5 shrink-0" />{link.error}</p>}

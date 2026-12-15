@@ -88,7 +88,7 @@ export const contactTools = [
   tool({
     name: "contacts_unsubscribe",
     title: "Unsubscribe a contact",
-    description: "Unsubscribe a contact from everything: broadcasts and sequences stop for them. Transactional email is not affected.",
+    description: "Unsubscribe a contact from everything: campaigns and automations stop for them. Transactional email is not affected.",
     kind: "write",
     destructive: true,
     access: WRITE,
@@ -101,7 +101,7 @@ export const contactTools = [
   tool({
     name: "contacts_delete",
     title: "Delete a contact",
-    description: "Delete a contact for good, with its topic subscriptions and sequence enrollments. Emails already sent to it stay in the log. Unsubscribing instead keeps the opt-out on record if the address is imported again.",
+    description: "Delete a contact for good, with its topic subscriptions and automation enrollments. Emails already sent to it stay in the log. Unsubscribing instead keeps the opt-out on record if the address is imported again.",
     kind: "delete",
     access: WRITE,
     input: z.object({ ...contactRef, domain: domainArg }),
@@ -114,7 +114,7 @@ export const contactTools = [
   tool({
     name: "topics_list",
     title: "List topics",
-    description: "The topics contacts can subscribe to (the lists broadcasts go to), with how many subscribers each has.",
+    description: "The topics contacts can subscribe to (the lists campaigns go to), with how many subscribers each has.",
     kind: "read",
     access: READ,
     input: z.object({ domain: z.string().optional().describe("Limit to one domain name; all domains otherwise") }),

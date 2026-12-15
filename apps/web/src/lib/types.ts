@@ -9,7 +9,7 @@ export type EventType =
   | "send" | "delivery" | "open" | "click" | "bounce" | "complaint"
   | "reject" | "delivery_delay" | "rendering_failure" | "subscription" | "received";
 
-export interface EmailEvent { id: string; type: EventType; at: string; detail?: string }
+export interface EmailEvent { id: string; type: EventType; at: string; detail?: string; automatic?: boolean }
 
 export interface Email {
   id: string;
@@ -100,8 +100,16 @@ export interface Inbox {
   /** The same username on each alias domain, created automatically. */
   aliases: { domainId: string; address: string }[];
   notify: boolean;
+  /** Read only by the people assigned to it; owners and admins manage it without reading it. */
+  private: boolean;
   createdAt: string;
 }
+
+/** A person an inbox is assigned to. */
+export interface InboxAssignee { userId: string; name: string; email: string; role: Role }
+/** An inbox as the Inbox page lists it: `canRead` is false for a private inbox the viewer manages but is not assigned to. */
+export type ListedInbox = Inbox & { unread: number; canRead: boolean; assignees?: InboxAssignee[] };
+export type Role = "owner" | "admin" | "member" | "mailbox";
 
 export interface ThreadMessage { id: string; from: string; fromName: string; to: string; cc?: string; at: string; text: string; html?: string; direction: "in" | "out"; attachments: Attachment[]; emailId?: string; delivery?: { status: EmailStatus; at: string | null; detail: string | null } }
 
@@ -115,9 +123,22 @@ export interface Thread {
   snippet: string;
   unread: boolean;
   archived: boolean;
-  label?: "support" | "sales" | "billing";
+  label?: string;
+  spam: boolean;
+  /** What inbox triage decided about the latest received message, and why. */
+  triage?: TriageDecision;
   updatedAt: string;
   messages: ThreadMessage[];
+  /** A reply written but not sent. One per thread, shared by everyone who can open it. A list row has only its first words. */
+  draft?: ThreadDraft | null;
+}
+
+export interface ThreadDraft {
+  text: string;
+  html?: string;
+  /** Who wrote it: a person, or the AI on their behalf. */
+  source: "user" | "ai";
+  updatedAt: string;
 }
 
 export interface Contact {
@@ -215,7 +236,7 @@ export type TriggerType = "api" | "contact_created" | "segment_joined" | "topic_
 export interface SequenceStep {
   id: string;
   delay: number;
-  delayUnit: "hours" | "days";
+  delayUnit: "minutes" | "hours" | "days";
   subject: string;
   body: string;
   templateId: string | null;
@@ -238,13 +259,21 @@ export interface Sequence {
   stopOnReply: boolean;
   stopOnUnsubscribe: boolean;
   skipWeekends: boolean;
+  /** With a segment trigger: a contact who stops matching the segment is taken out. */
+  exitOnLeave: boolean;
   enrolled: number;
   active: number;
   completed: number;
   replied: number;
+  /** Finished every step that existed at the time; a step added since has not reached them. */
+  waiting: number;
   createdAt: string;
   steps: SequenceStep[];
 }
+
+export type AudienceGroup = "eligible" | "unsubscribed" | "suppressed" | "enrolled";
+/** Who a sequence with a segment trigger would reach right now. */
+export interface SequenceAudience { segment: { id: string; name: string }; matching: number; unsubscribed: number; suppressed: number; enrolled: number; willReceive: number; minutes: number }
 
 export interface Enrollment { contactId: string; name: string; email: string; sender: string; step: number; status: "active" | "completed" | "replied" | "exited"; enrolledAt: string; nextAt?: string }
 
@@ -285,11 +314,18 @@ export interface ApiKey {
   requests30d: number;
 }
 
+export type TriageAction = "archive" | "spam" | "block";
+export interface TriageDecision { action: "keep" | TriageAction; label: string | null; reason: string; by: "ai" | "rule"; model?: string; at: string; failed?: boolean }
+/** Inbox triage setup. It runs on the provider key saved for AI writing. */
+export interface TriageSettings { enabled: boolean; instructions: string; model: string | null; actions: TriageAction[]; labels: string[]; provider: AiProvider | null; defaultModel: string | null; exampleInstructions: string }
+export interface TriagePreview { threadId: string; from: string; fromName: string; subject: string; now: "inbox" | "archived" | "spam"; action: "keep" | TriageAction | null; label: string | null; reason: string; error: string | null }
+export interface SenderRule { id: string; pattern: string; kind: "block" | "allow"; source: "manual" | "ai"; reason: string | null; hits: number; lastHitAt: string | null; createdAt: string }
+
 export type AiProvider = "anthropic" | "openai" | "deepseek";
 /** AI writing setup. The provider key itself never leaves the API; `keyHint` is its last four characters. */
 export interface AiSettings { configured: boolean; enabled: boolean; provider: AiProvider | null; model: string | null; keyHint: string | null }
 
-export interface Member { id: string; name: string; email: string; role: "owner" | "admin" | "member"; status: "active" | "invited"; joinedAt: string }
+export interface Member { id: string; name: string; email: string; role: Role; status: "active" | "invited"; joinedAt: string; inboxIds: string[] }
 
 export interface Region {
   id: string;
@@ -334,7 +370,7 @@ export interface Account {
 
 export interface Usage { emailsThisMonth: number; inboxes: number; contacts: number; members: number }
 
-export interface User { id: string; name: string; email: string; createdAt?: string }
+export interface User { id: string; name: string; email: string; avatarUrl?: string | null; createdAt?: string }
 
 export interface DayStat { day: string; sent: number; delivered: number; opened: number; bounced: number; complained: number }
 

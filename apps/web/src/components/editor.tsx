@@ -1,6 +1,6 @@
 // Rich text editor for emails and templates. Gmail-style toolbar, HTML source toggle, variable insert.
 import { useEffect, useState } from "react";
-import { useEditor, EditorContent } from "@tiptap/react";
+import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import TextAlign from "@tiptap/extension-text-align";
@@ -9,8 +9,10 @@ import { cn } from "@/lib/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-export function RichTextEditor({ value, onChange, placeholder = "Write your email…", variables = [], minHeight = 220, className, compact }: {
-  value: string; onChange: (html: string) => void; placeholder?: string; variables?: string[]; minHeight?: number; className?: string; compact?: boolean;
+export function RichTextEditor({ value, onChange, placeholder = "Write your email…", variables = [], minHeight = 220, maxHeight, className, compact, onEditor }: {
+  value: string; onChange: (html: string) => void; placeholder?: string; variables?: string[]; minHeight?: number; /** Past this the text scrolls inside the box instead of growing it, e.g. "40vh". */ maxHeight?: string; className?: string; compact?: boolean;
+  /** Hands the live editor to a neighbour that needs the selection, such as the AI button. */
+  onEditor?: (editor: Editor | null) => void;
 }) {
   const [html, setHtml] = useState(false);
   const editor = useEditor({
@@ -23,6 +25,8 @@ export function RichTextEditor({ value, onChange, placeholder = "Write your emai
     editorProps: { attributes: { class: "prose-email focus:outline-none", style: `min-height:${minHeight}px` } },
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
   });
+
+  useEffect(() => { onEditor?.(editor); return () => onEditor?.(null); }, [editor]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the editor in sync when the value changes from outside (template pick, reset).
   useEffect(() => {
@@ -84,9 +88,9 @@ export function RichTextEditor({ value, onChange, placeholder = "Write your emai
         <button type="button" onClick={() => setHtml((h) => !h)} className={cn("ml-auto inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11.5px] text-foreground/70 hover:bg-muted hover:text-foreground", html && "bg-muted text-foreground")}><Code2 size={12} /> HTML</button>
       </div>
       {html ? (
-        <textarea value={value} onChange={(e) => { onChange(e.target.value); }} onBlur={() => editor.commands.setContent(value || "", { emitUpdate: false })} className="mono w-full resize-y bg-white px-3 py-2.5 text-[12.5px] leading-relaxed outline-none" style={{ minHeight }} spellCheck={false} />
+        <textarea value={value} onChange={(e) => { onChange(e.target.value); }} onBlur={() => editor.commands.setContent(value || "", { emitUpdate: false })} className="font-code w-full resize-y bg-white px-3 py-2.5 text-[12.5px] leading-relaxed outline-none" style={{ minHeight }} spellCheck={false} />
       ) : (
-        <EditorContent editor={editor} className="px-3.5 py-2.5 text-[13.5px] leading-relaxed" />
+        <EditorContent editor={editor} className={cn("px-3.5 py-2.5 text-[13.5px] leading-relaxed", maxHeight && "overflow-y-auto")} style={maxHeight ? { maxHeight } : undefined} />
       )}
     </div>
   );

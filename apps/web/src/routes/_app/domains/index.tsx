@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { useDomain } from "@/lib/domain";
 import { compact, relative } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Page, PageHeader, Loading, Empty } from "@/components/page";
+import { Page, PageHeader, Loading, Empty, CardList, CardRow } from "@/components/page";
 import { Dot, Pill } from "@/components/status";
 import { Field, Choice, DialogActions, SubdomainInput, isSubdomain } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -33,38 +33,38 @@ function DomainsPage() {
   return (
     <Page wide>
       <PageHeader title="Domains" description="Every SES identity OpenSES can send from, one per region. An alias belongs to a main domain and shares its inboxes, contacts and templates, so sends can be spread across several domains." actions={<Button onClick={() => setOpen(true)}><Plus size={14} /> Add domain</Button>} />
-      <div className="frame overflow-hidden">
+      <div className="frame overflow-hidden has-[>ul]:overflow-visible has-[>ul]:rounded-none has-[>ul]:border-0 has-[>ul]:bg-transparent has-[>ul]:shadow-none">
         {!q.data ? <Loading /> : q.data.length === 0 ? <Empty icon={<Globe size={16} />} title="No domains" description="Add one to start sending." action={<Button onClick={() => setOpen(true)}><Plus size={14} /> Add domain</Button>} /> : (
-          <table className="w-full text-[13.5px]">
-            <thead>
-              <tr className="border-b border-border bg-canvas/60 text-left text-[12px] text-muted-foreground">
-                <th className="px-5 py-2.5 font-medium">Domain</th><th className="hidden px-3 py-2.5 font-medium md:table-cell">Region</th><th className="px-3 py-2.5 font-medium">Status</th><th className="hidden px-3 py-2.5 font-medium lg:table-cell">DNS</th><th className="hidden px-3 py-2.5 font-medium lg:table-cell">Receiving</th><th className="hidden px-3 py-2.5 font-medium xl:table-cell">Tracking</th><th className="px-3 py-2.5 text-right font-medium">Sent 30d</th><th className="hidden px-5 py-2.5 text-right font-medium md:table-cell">Added</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {ordered.map((d) => (
-                <tr key={d.id} className="cursor-pointer hover:bg-canvas" onClick={() => navigate({ to: "/domains/$id", params: { id: d.id } })}>
-                  <td className="px-5 py-3">
-                    {d.aliasOf ? <span className="inline-flex items-center gap-2 pl-4"><CornerDownRight size={12} className="text-muted-foreground" /><span className="font-medium">{d.name}</span><Pill tone="violet">Alias</Pill></span> : <span className="inline-flex items-center gap-2"><span className="font-medium">{d.name}</span><Pill>Main</Pill></span>}
-                    {d.id === currentId && <Pill tone="brand" className="ml-2">current</Pill>}
-                  </td>
-                  <td className="mono hidden px-3 py-3 text-[12.5px] text-muted-foreground md:table-cell">{d.region}</td>
-                  <td className="px-3 py-3"><Pill tone={d.status === "verified" ? "brand" : d.status === "pending" ? "amber" : "rose"}>{d.status}</Pill></td>
-                  <td className="hidden px-3 py-3 lg:table-cell">
-                    <div className="flex items-center gap-3 text-[12px] text-muted-foreground">
-                      <span className="inline-flex items-center gap-1.5"><Dot ok={d.dkim === "verified" ? true : d.dkim === "pending" ? "pending" : false} /> DKIM</span>
-                      <span className="inline-flex items-center gap-1.5"><Dot ok={d.mailFrom === "verified" ? true : d.mailFrom === "pending" ? "pending" : false} /> MAIL FROM</span>
-                      <span className="inline-flex items-center gap-1.5"><Dot ok={d.dmarc === "ok" ? true : "pending"} /> DMARC</span>
-                    </div>
-                  </td>
-                  <td className="hidden px-3 py-3 lg:table-cell"><span className={cn("text-[12.5px]", d.inbound ? "text-foreground" : "text-muted-foreground")}>{d.inbound ? "On" : "Off"}</span></td>
-                  <td className="hidden px-3 py-3 xl:table-cell"><span className={cn("text-[12.5px]", d.tracking ? "text-foreground" : "text-muted-foreground")}>{d.tracking ? "On" : "Off"}</span></td>
-                  <td className="px-3 py-3 text-right">{d.sent30d ? compact(d.sent30d) : <span className="text-muted-foreground">—</span>}</td>
-                  <td className="hidden px-5 py-3 text-right text-muted-foreground md:table-cell">{relative(d.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <CardList>
+            {ordered.map((d) => (
+              <CardRow
+                key={d.id}
+                className={d.aliasOf ? "sm:pl-10" : undefined}
+                onClick={() => navigate({ to: "/domains/$id", params: { id: d.id } })}
+                leading={d.aliasOf ? <CornerDownRight size={14} className="text-muted-foreground" /> : <span className="flex h-8 w-8 items-center justify-center rounded-md bg-muted text-muted-foreground"><Globe size={15} /></span>}
+                title={d.name}
+                badges={<>
+                  {d.aliasOf ? <Pill tone="violet">Alias</Pill> : <Pill>Main</Pill>}
+                  <Pill tone={d.status === "verified" ? "brand" : d.status === "pending" ? "amber" : "rose"}>{d.status}</Pill>
+                  {d.id === currentId && <Pill tone="brand">current</Pill>}
+                </>}
+                subtitle={
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="mono">{d.region}</span>
+                    <span className="inline-flex items-center gap-1.5"><Dot ok={d.dkim === "verified" ? true : d.dkim === "pending" ? "pending" : false} /> DKIM</span>
+                    <span className="inline-flex items-center gap-1.5"><Dot ok={d.mailFrom === "verified" ? true : d.mailFrom === "pending" ? "pending" : false} /> MAIL FROM</span>
+                    <span className="inline-flex items-center gap-1.5"><Dot ok={d.dmarc === "ok" ? true : "pending"} /> DMARC</span>
+                  </span>
+                }
+                stats={[
+                  { label: "Sent 30d", value: d.sent30d ? compact(d.sent30d) : "—", tone: d.sent30d ? undefined : "muted" },
+                  { label: "Receiving", value: d.inbound ? "On" : "Off", tone: d.inbound ? undefined : "muted" },
+                  { label: "Tracking", value: d.tracking ? "On" : "Off", tone: d.tracking ? undefined : "muted" },
+                  { label: "Added", value: relative(d.createdAt), tone: "muted" },
+                ]}
+              />
+            ))}
+          </CardList>
         )}
       </div>
       <p className="mt-3 text-[12px] text-muted-foreground">Removing a domain here never deletes the identity in SES.</p>
@@ -112,7 +112,7 @@ export function AddDomainDialog({ open, onOpenChange, aliasOf: presetAlias }: { 
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[520px]">
+      <DialogContent className="sm:max-w-[640px]">
         <DialogHeader><DialogTitle>Add domain</DialogTitle><DialogDescription>Import an identity that already exists in your SES, or create a new one.</DialogDescription></DialogHeader>
         <div className="space-y-4">
           <Choice cols={2} value={mode} onChange={setMode} options={[
@@ -149,7 +149,7 @@ export function AddDomainDialog({ open, onOpenChange, aliasOf: presetAlias }: { 
               {receive === "sub" && <SubdomainInput value={sub} onChange={setSub} domain={domainName} />}
             </div>
           </Field>
-          <Field label="Workspace" hint={main ? "Aliases share the main domain's inboxes, contacts, segments, templates and sequences. Sends can rotate across the main domain and its aliases." : "A separate domain has its own inboxes, contacts and templates."}>
+          <Field label="Workspace" hint={main ? "Aliases share the main domain's inboxes, contacts, segments, templates and automations. Sends can rotate across the main domain and its aliases." : "A separate domain has its own inboxes, contacts and templates."}>
             <Select value={aliasOf} onValueChange={setAliasOf}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value={STANDALONE}>Separate domain</SelectItem>{mains.map((m) => <SelectItem key={m.id} value={m.id}>Alias of {m.name}</SelectItem>)}</SelectContent></Select>
           </Field>
           {main && inboxes.data && inboxes.data.length > 0 && (

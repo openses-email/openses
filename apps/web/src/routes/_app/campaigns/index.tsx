@@ -7,7 +7,7 @@ import { api, SPEEDS } from "@/lib/api";
 import { useDomain } from "@/lib/domain";
 import type { Broadcast, Topic, UnsubscribeSettings } from "@/lib/types";
 import { num, relative, dateOnly, dateTime } from "@/lib/format";
-import { Page, PageHeader, Loading, Empty, Section } from "@/components/page";
+import { Page, PageHeader, Loading, Empty, Section, CardList, CardRow } from "@/components/page";
 import { FeatureNotice, useGate } from "@/lib/extensions";
 import { Pager, pageOf } from "@/components/pager";
 import { Pill } from "@/components/status";
@@ -22,7 +22,7 @@ import { API_ORIGIN } from "@/lib/http";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 type Tab = "topics" | "unsubscribe";
-export const Route = createFileRoute("/_app/broadcasts/")({
+export const Route = createFileRoute("/_app/campaigns/")({
   validateSearch: (s: Record<string, unknown>): { tab?: Tab } => ({ tab: s.tab === "topics" || s.tab === "unsubscribe" ? s.tab : undefined }),
   component: BroadcastsPage,
 });
@@ -33,18 +33,18 @@ export const speedShort = (id: string) => SPEEDS.find((x) => x.id === id)?.label
 
 function BroadcastsPage() {
   const { tab } = Route.useSearch();
-  const navigate = useNavigate({ from: "/broadcasts/" });
-  const gate = useGate("Broadcasts");
+  const navigate = useNavigate({ from: "/campaigns/" });
+  const gate = useGate("Campaigns");
   const { id: domainId } = useDomain();
   const [topicOpen, setTopicOpen] = useState(false);
   const t = tab ?? "broadcasts";
   return (
     <Page wide>
-      <FeatureNotice feature="Broadcasts" />
-      <PageHeader title="Broadcasts" description="One-off sends to a segment, each tied to a topic so every recipient has a reason to be on the list and a way off it." actions={t === "topics" ? <Button onClick={() => setTopicOpen(true)}><Plus size={14} /> New topic</Button> : t === "broadcasts" ? <Button onClick={gate(() => navigate({ to: "/broadcasts/new", search: { segment: undefined } }))}><Plus size={14} /> New broadcast</Button> : null} />
+      <FeatureNotice feature="Campaigns" />
+      <PageHeader title="Campaigns" description="One-off sends to a segment, each tied to a topic so every recipient has a reason to be on the list and a way off it." actions={t === "topics" ? <Button onClick={() => setTopicOpen(true)}><Plus size={14} /> New topic</Button> : t === "broadcasts" ? <Button onClick={gate(() => navigate({ to: "/campaigns/new", search: { segment: undefined } }))}><Plus size={14} /> New campaign</Button> : null} />
       <Tabs value={t} onValueChange={(v) => navigate({ search: { tab: v === "broadcasts" ? undefined : (v as Tab) } })} className="mb-3">
         <TabsList className="h-8">
-          <TabsTrigger value="broadcasts" className="text-[12.5px]"><Megaphone size={12} /> Broadcasts</TabsTrigger>
+          <TabsTrigger value="broadcasts" className="text-[12.5px]"><Megaphone size={12} /> Campaigns</TabsTrigger>
           <TabsTrigger value="topics" className="text-[12.5px]"><Tags size={12} /> Topics</TabsTrigger>
           <TabsTrigger value="unsubscribe" className="text-[12.5px]"><Unlink size={12} /> Unsubscribe page</TabsTrigger>
         </TabsList>
@@ -57,38 +57,44 @@ function BroadcastsPage() {
 }
 
 function BroadcastList({ domainId }: { domainId: string }) {
-  const navigate = useNavigate({ from: "/broadcasts/" });
-  const gate = useGate("Broadcasts");
+  const navigate = useNavigate({ from: "/campaigns/" });
+  const gate = useGate("Campaigns");
   const q = useQuery({ queryKey: ["broadcasts", domainId], queryFn: () => api.broadcasts(domainId), enabled: !!domainId, refetchInterval: (x) => (x.state.data?.some((b) => b.status === "sending") ? 2000 : false) });
   const segments = useQuery({ queryKey: ["segments", domainId], queryFn: () => api.segments(domainId), enabled: !!domainId });
   const topics = useQuery({ queryKey: ["topics", domainId], queryFn: () => api.topics(domainId), enabled: !!domainId });
   const [page, setPage] = useState(1);
   return (
-    <div className="frame overflow-hidden">
-      {!q.data ? <Loading rows={3} /> : q.data.length === 0 ? <Empty icon={<Megaphone size={16} />} title="No broadcasts" description="Write one, pick a segment and a topic, send now or schedule it." action={<Button onClick={gate(() => navigate({ to: "/broadcasts/new", search: { segment: undefined } }))}><Plus size={14} /> New broadcast</Button>} /> : (
-        <table className="w-full text-[13.5px]">
-          <thead>
-            <tr className="border-b border-border bg-canvas/60 text-left text-[12px] text-muted-foreground">
-              <th className="px-5 py-2.5 font-medium">Broadcast</th><th className="hidden px-3 py-2.5 font-medium md:table-cell">Audience</th><th className="hidden px-3 py-2.5 font-medium xl:table-cell">Senders</th><th className="hidden px-3 py-2.5 font-medium xl:table-cell">Speed</th><th className="px-3 py-2.5 font-medium">Status</th><th className="px-3 py-2.5 text-right font-medium">Recipients</th><th className="hidden px-3 py-2.5 text-right font-medium lg:table-cell">Delivered</th><th className="hidden px-3 py-2.5 text-right font-medium lg:table-cell">Opened</th><th className="hidden px-3 py-2.5 text-right font-medium xl:table-cell">Unsubscribed</th><th className="px-5 py-2.5 text-right font-medium">When</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {pageOf(q.data, page).map((b) => (
-              <tr key={b.id} className="cursor-pointer hover:bg-canvas" onClick={() => navigate({ to: "/broadcasts/$id", params: { id: b.id }, search: { edit: undefined } })}>
-                <td className="px-5 py-2.5"><div className="font-medium">{b.name}</div><div className="truncate text-[12.5px] text-muted-foreground">{b.subject}</div></td>
-                <td className="hidden px-3 py-2.5 text-[12.5px] text-muted-foreground md:table-cell">{b.segmentId ? segments.data?.find((s) => s.id === b.segmentId)?.name ?? "Segment" : "Everyone subscribed"} · {topics.data?.find((t) => t.id === b.topicId)?.name ?? "—"}</td>
-                <td className="mono hidden px-3 py-2.5 text-[12px] text-muted-foreground xl:table-cell">{b.senders[0] ?? "—"}{b.senders.length > 1 && <span className="ml-1 rounded bg-muted px-1 text-[11px]">+{b.senders.length - 1}</span>}</td>
-                <td className="hidden px-3 py-2.5 text-[12.5px] text-muted-foreground xl:table-cell">{speedShort(b.speed)}</td>
-                <td className="px-3 py-2.5"><Pill tone={BC_TONE[b.status]}>{b.status}</Pill></td>
-                <td className="px-3 py-2.5 text-right">{num(b.recipients)}</td>
-                <td className="hidden px-3 py-2.5 text-right text-muted-foreground lg:table-cell">{(b.status === "sent" || b.status === "sending") && b.sent ? pctOf(b.delivered, b.sent) : "—"}</td>
-                <td className="hidden px-3 py-2.5 text-right text-muted-foreground lg:table-cell">{(b.status === "sent" || b.status === "sending") && b.sent ? pctOf(b.opened, b.sent) : "—"}</td>
-                <td className="hidden px-3 py-2.5 text-right text-muted-foreground xl:table-cell">{b.status === "sent" ? num(b.unsubscribed) : "—"}</td>
-                <td className="px-5 py-2.5 text-right text-muted-foreground">{b.status === "scheduled" && b.scheduledFor ? relative(b.scheduledFor) : b.sentAt ? dateOnly(b.sentAt) : relative(b.createdAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className="frame overflow-hidden has-[>ul]:overflow-visible has-[>ul]:rounded-none has-[>ul]:border-0 has-[>ul]:bg-transparent has-[>ul]:shadow-none">
+      {!q.data ? <Loading rows={3} /> : q.data.length === 0 ? <Empty icon={<Megaphone size={16} />} title="No campaigns" description="Write one, pick a segment and a topic, send now or schedule it." action={<Button onClick={gate(() => navigate({ to: "/campaigns/new", search: { segment: undefined } }))}><Plus size={14} /> New campaign</Button>} /> : (
+        <CardList>
+          {pageOf(q.data, page).map((b) => {
+            const live = (b.status === "sent" || b.status === "sending") && b.sent > 0;
+            const audience = b.segmentId ? segments.data?.find((s) => s.id === b.segmentId)?.name ?? "Segment" : "Everyone subscribed";
+            const topic = topics.data?.find((t) => t.id === b.topicId)?.name;
+            const when = b.status === "scheduled" && b.scheduledFor ? { label: "Scheduled", value: relative(b.scheduledFor) } : b.sentAt ? { label: "Sent", value: dateOnly(b.sentAt) } : { label: "Created", value: relative(b.createdAt) };
+            return (
+              <CardRow
+                key={b.id}
+                onClick={() => navigate({ to: "/campaigns/$id", params: { id: b.id }, search: { edit: undefined } })}
+                title={b.name}
+                badges={<Pill tone={BC_TONE[b.status]}>{b.status}</Pill>}
+                subtitle={<>
+                  {b.subject && <span className="block truncate text-foreground/80">{b.subject}</span>}
+                  <span className="block truncate">
+                    {audience}{topic ? ` · ${topic}` : ""}{b.senders[0] ? ` · ${b.senders[0]}` : ""}{b.senders.length > 1 ? ` +${b.senders.length - 1}` : ""} · {speedShort(b.speed)}
+                  </span>
+                </>}
+                stats={[
+                  { label: "Recipients", value: num(b.recipients) },
+                  { label: "Delivered", value: live ? pctOf(b.delivered, b.sent) : "—", tone: live ? undefined : "muted" },
+                  { label: "Opened", value: live ? pctOf(b.opened, b.sent) : "—", tone: live ? undefined : "muted" },
+                  { label: "Unsubs", value: b.status === "sent" ? num(b.unsubscribed) : "—", tone: "muted" },
+                  { ...when, tone: "muted" },
+                ]}
+              />
+            );
+          })}
+        </CardList>
       )}
       {q.data && <Pager page={page} total={q.data.length} onPage={setPage} />}
     </div>
@@ -107,37 +113,32 @@ function TopicsTab({ domainId, open, setOpen }: { domainId: string; open: boolea
   const remove = useMutation({ mutationFn: (id: string) => api.removeTopic(id), onSuccess: () => { invalidate(); setDel(null); toast.success("Topic deleted"); } });
   return (
     <>
-      <div className="frame overflow-hidden">
-        {!q.data ? <Loading rows={3} /> : q.data.length === 0 ? <Empty icon={<Tags size={16} />} title="No topics" description="Topics are what people subscribe to: product updates, newsletter, offers. Every broadcast needs one." action={<Button onClick={() => setOpen(true)}><Plus size={14} /> New topic</Button>} /> : (
-          <table className="w-full text-[13.5px]">
-            <thead>
-              <tr className="border-b border-border bg-canvas/60 text-left text-[12px] text-muted-foreground">
-                <th className="px-5 py-2.5 font-medium">Topic</th><th className="hidden px-3 py-2.5 font-medium md:table-cell">Description</th><th className="px-3 py-2.5 font-medium">On preference page</th><th className="px-3 py-2.5 font-medium">Opt-in by default</th><th className="px-3 py-2.5 text-right font-medium">Subscribers</th><th className="px-5 py-2.5"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {q.data.map((t) => (
-                <tr key={t.id} className="hover:bg-canvas">
-                  <td className="px-5 py-2.5"><div className="font-medium">{t.name}</div><div className="mono text-[11.5px] text-muted-foreground">{t.slug}</div></td>
-                  <td className="hidden max-w-[320px] truncate px-3 py-2.5 text-[12.5px] text-muted-foreground md:table-cell">{t.description || "—"}</td>
-                  <td className="px-3 py-2.5"><Switch checked={t.visible} onCheckedChange={(v) => toggle.mutate({ id: t.id, visible: v })} /></td>
-                  <td className="px-3 py-2.5"><Switch checked={t.defaultOptIn} onCheckedChange={(v) => toggle.mutate({ id: t.id, defaultOptIn: v })} /></td>
-                  <td className="px-3 py-2.5 text-right">{num(t.subscribers)}</td>
-                  <td className="px-5 py-2.5 text-right">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><MoreHorizontal size={14} /></DropdownMenuTrigger>
-                      <DropdownMenuContent align="end"><DropdownMenuItem onClick={() => setEditing(t)}>Edit</DropdownMenuItem><DropdownMenuItem className="text-rose" onClick={() => setDel(t)}>Delete</DropdownMenuItem></DropdownMenuContent>
-                    </DropdownMenu>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="frame overflow-hidden has-[>ul]:overflow-visible has-[>ul]:rounded-none has-[>ul]:border-0 has-[>ul]:bg-transparent has-[>ul]:shadow-none">
+        {!q.data ? <Loading rows={3} /> : q.data.length === 0 ? <Empty icon={<Tags size={16} />} title="No topics" description="Topics are what people subscribe to: product updates, newsletter, offers. Every campaign needs one." action={<Button onClick={() => setOpen(true)}><Plus size={14} /> New topic</Button>} /> : (
+          <CardList>
+            {q.data.map((t) => (
+              <CardRow
+                key={t.id}
+                title={t.name}
+                badges={!t.visible ? <Pill>Hidden</Pill> : undefined}
+                subtitle={<>{t.slug}{t.description ? ` · ${t.description}` : ""}</>}
+                stats={[{ label: "Subscribers", value: num(t.subscribers) }]}
+                trailing={<>
+                  <label className="flex items-center gap-2 pr-3 text-[12px] text-muted-foreground"><Switch checked={t.visible} onCheckedChange={(v) => toggle.mutate({ id: t.id, visible: v })} /> Preference page</label>
+                  <label className="flex items-center gap-2 pr-2 text-[12px] text-muted-foreground"><Switch checked={t.defaultOptIn} onCheckedChange={(v) => toggle.mutate({ id: t.id, defaultOptIn: v })} /> Opt-in by default</label>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><MoreHorizontal size={14} /></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end"><DropdownMenuItem onClick={() => setEditing(t)}>Edit</DropdownMenuItem><DropdownMenuItem className="text-rose" onClick={() => setDel(t)}>Delete</DropdownMenuItem></DropdownMenuContent>
+                  </DropdownMenu>
+                </>}
+              />
+            ))}
+          </CardList>
         )}
       </div>
       <p className="mt-3 text-[12px] text-muted-foreground">Hidden topics still work for sending; they just do not appear on the hosted preference page. New contacts get every opt-in-by-default topic unless the API says otherwise.</p>
       <TopicDialog open={open || !!editing} onOpenChange={(v) => { if (!v) { setOpen(false); setEditing(null); } }} domainId={domainId} initial={editing} />
-      <ConfirmDialog open={!!del} onOpenChange={(v) => !v && setDel(null)} title={`Delete “${del?.name}”?`} description={`${num(del?.subscribers ?? 0)} contacts lose this subscription. Broadcasts that used it keep their stats.`} onConfirm={() => del && remove.mutate(del.id)} busy={remove.isPending} />
+      <ConfirmDialog open={!!del} onOpenChange={(v) => !v && setDel(null)} title={`Delete “${del?.name}”?`} description={`${num(del?.subscribers ?? 0)} contacts lose this subscription. Campaigns that used it keep their stats.`} onConfirm={() => del && remove.mutate(del.id)} busy={remove.isPending} />
     </>
   );
 }
@@ -155,8 +156,8 @@ function TopicDialog({ open, onOpenChange, domainId, initial }: { open: boolean;
   });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[460px]">
-        <DialogHeader><DialogTitle>{initial ? "Edit topic" : "New topic"}</DialogTitle><DialogDescription>A consent category. Contacts subscribe per topic; broadcasts send to one topic.</DialogDescription></DialogHeader>
+      <DialogContent className="sm:max-w-[560px]">
+        <DialogHeader><DialogTitle>{initial ? "Edit topic" : "New topic"}</DialogTitle><DialogDescription>A consent category. Contacts subscribe per topic; campaigns send to one topic.</DialogDescription></DialogHeader>
         <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Name"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value, slug: f.slugTouched ? f.slug : slugify(e.target.value) })} placeholder="Product updates" className="h-9" autoFocus /></Field>
@@ -187,10 +188,10 @@ function UnsubscribeTab({ domainId }: { domainId: string }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_400px]">
-      <Section title="Unsubscribe and preferences" description="Every broadcast links here. Transactional email never does.">
+      <Section title="Unsubscribe and preferences" description="Every campaign links here. Transactional email never does.">
         <div className="space-y-4 p-5">
           <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-4 py-3">
-            <div><div className="text-[13.5px] font-medium">Add List-Unsubscribe headers</div><div className="text-[12.5px] text-muted-foreground">One-click (RFC 8058). Gmail and Yahoo require it for bulk senders; the click unsubscribes from this broadcast's topic.</div></div>
+            <div><div className="text-[13.5px] font-medium">Add List-Unsubscribe headers</div><div className="text-[12.5px] text-muted-foreground">One-click (RFC 8058). Gmail and Yahoo require it for bulk senders; the click unsubscribes from this campaign's topic.</div></div>
             <Switch checked={s.listUnsubscribeHeader} onCheckedChange={(v) => set({ listUnsubscribeHeader: v })} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">

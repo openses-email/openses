@@ -19,6 +19,15 @@ const schema = z.object({
    * that recorded the client (lib/rate-limit.ts). 0 fits the SST stack (CloudFront appends the
    * viewer's address) and a single reverse proxy; raise it for each extra proxy in the chain.
    */
+  /**
+   * Push notifications for the iOS app, sent straight to Apple (APNs) with a token-based key.
+   * All four are needed; without them nothing is sent. APNS_KEY is the .p8 file's contents
+   * (newlines may be written as \n). APNS_TOPIC is the app's bundle id.
+   */
+  APNS_KEY: z.string().optional(),
+  APNS_KEY_ID: z.string().optional(),
+  APNS_TEAM_ID: z.string().optional(),
+  APNS_TOPIC: z.string().optional(),
   TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
 });
 

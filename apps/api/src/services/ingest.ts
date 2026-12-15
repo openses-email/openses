@@ -47,12 +47,45 @@ const STATUS_FOR_EVENT: Partial<Record<NormalisedEvent["type"], Email["status"]>
   complaint: "complained", reject: "rejected", delivery_delay: "delayed", rendering_failure: "failed",
 };
 
-/** Appends the event to the email's timeline and advances its status. Unknown message ids are ignored. */
+/** The sample user agent that mail security scanners send when they fetch images at delivery. */
+const SCANNER_AGENT = /Edge\/12\.246/;
+/** Image proxies that fetch on behalf of a person who opened the message. */
+const PROXY_AGENT = /GoogleImageProxy|YahooMailProxy/i;
+/** A fetch this soon after delivery is the receiving server, not a person. */
+const SCAN_WINDOW_MS = 3000;
+
+/**
+ * Whether an open is a mail scanner fetching the images as the message arrives, and not the
+ * recipient reading it. Receiving servers do this within a second or two of delivery.
+ */
+export function isAutomaticOpen(open: { userAgent?: string | null; at: Date }, deliveredAt: Date | null): boolean {
+  const agent = open.userAgent ?? "";
+  if (SCANNER_AGENT.test(agent)) return true;
+  if (PROXY_AGENT.test(agent) || !deliveredAt) return false;
+  return open.at.getTime() - deliveredAt.getTime() < SCAN_WINDOW_MS;
+}
+
+/** When the receiving server accepted the email; falls back to when it was sent. */
+function deliveredAt(email: Email): Date | null {
+  const delivery = email.timeline.find((e) => e.type === "delivery");
+  return delivery ? new Date(delivery.at) : email.sentAt;
+}
+
+/**
+ * Appends the event to the email's timeline and advances its status. Unknown message ids are
+ * ignored. An automatic open stays in the timeline, marked as such, and counts for nothing else:
+ * no Opened status, no sequence reaction, no webhook.
+ */
 export async function recordEvent(accountId: string, event: NormalisedEvent): Promise<void> {
   const email = await db.query.emails.findFirst({ where: eq(emails.sesMessageId, event.sesMessageId) });
   if (!email || email.accountId !== accountId) return;
 
-  const entry: TimelineEntry = { type: event.type, at: event.occurredAt.toISOString(), ...(event.detail ? { detail: event.detail.slice(0, 500) } : {}) };
+  const automatic = event.type === "open" && isAutomaticOpen({ userAgent: event.detail, at: event.occurredAt }, deliveredAt(email));
+  const entry: TimelineEntry = { type: event.type, at: event.occurredAt.toISOString(), ...(event.detail ? { detail: event.detail.slice(0, 500) } : {}), ...(automatic ? { automatic: true } : {}) };
+  if (automatic) {
+    await db.update(emails).set({ timeline: sql`${emails.timeline} || ${JSON.stringify([entry])}::jsonb` }).where(eq(emails.id, email.id));
+    return;
+  }
   const next = STATUS_FOR_EVENT[event.type];
   const advance = next && RANK[next] > RANK[email.status];
   await db.update(emails).set({

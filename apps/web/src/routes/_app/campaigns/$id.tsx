@@ -8,7 +8,8 @@ import { useDomain } from "@/lib/domain";
 import { num, dateTime, relative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { FeatureNotice } from "@/lib/extensions";
-import { Page, Section, Loading, Kv } from "@/components/page";
+import { Page, PageTabs, Section, Loading, Kv, CardList, CardRow } from "@/components/page";
+import { DefaultAvatar } from "@/components/avatar";
 import { Pager } from "@/components/pager";
 import type { RecipientFilter } from "@/lib/types";
 import { Pill, StatusBadge } from "@/components/status";
@@ -19,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-export const Route = createFileRoute("/_app/broadcasts/$id")({
+export const Route = createFileRoute("/_app/campaigns/$id")({
   validateSearch: (s: Record<string, unknown>): { edit?: boolean } => ({ edit: s.edit === true ? true : undefined }),
   component: BroadcastDetail,
 });
@@ -43,6 +44,7 @@ function BroadcastDetail() {
   const did = b?.domainId ?? domainId;
   const segments = useQuery({ queryKey: ["segments", did], queryFn: () => api.segments(did), enabled: !!b });
   const topics = useQuery({ queryKey: ["topics", did], queryFn: () => api.topics(did), enabled: !!b });
+  const [tab, setTab] = useState<"email" | "recipients">("email");
   const [rf, setRf] = useState<{ q?: string; status?: RecipientFilter; sender?: string; page: number }>({ page: 1 });
   const filterBy = (patch: Partial<typeof rf>) => setRf((x) => ({ ...x, page: 1, ...patch }));
   // One page at a time; refreshed every few seconds while sending so the statuses stay current.
@@ -51,15 +53,15 @@ function BroadcastDetail() {
   const [testOpen, setTestOpen] = useState(false);
   const [testTo, setTestTo] = useState(myEmail);
   const invalidate = () => { qc.invalidateQueries({ queryKey: ["broadcast", id] }); qc.invalidateQueries({ queryKey: ["broadcasts"] }); };
-  const cancelM = useMutation({ mutationFn: () => api.cancelBroadcast(id), onSuccess: () => { invalidate(); setCancel(false); toast.success("Broadcast canceled"); } });
-  const dup = useMutation({ mutationFn: () => api.duplicateBroadcast(id), onSuccess: (n) => { invalidate(); navigate({ to: "/broadcasts/$id", params: { id: n.id }, search: { edit: true } }); toast.success("Duplicated as a draft"); } });
+  const cancelM = useMutation({ mutationFn: () => api.cancelBroadcast(id), onSuccess: () => { invalidate(); setCancel(false); toast.success("Campaign canceled"); } });
+  const dup = useMutation({ mutationFn: () => api.duplicateBroadcast(id), onSuccess: (n) => { invalidate(); navigate({ to: "/campaigns/$id", params: { id: n.id }, search: { edit: true } }); toast.success("Duplicated as a draft"); } });
   const test = useMutation({ mutationFn: () => api.sendBroadcastTest(id, testTo), onSuccess: () => { setTestOpen(false); toast.success(`Test sent to ${testTo}`); } });
   if (!b) return <Page><Loading /></Page>;
 
   if (edit && b.status === "draft") {
     return (
       <Page wide>
-        <Button asChild variant="ghost" size="sm" className="-ml-2 mb-4 h-8 text-muted-foreground"><Link to="/broadcasts/$id" params={{ id }} search={{ edit: undefined }}><ArrowLeft size={14} /> {b.name || "Draft"}</Link></Button>
+        <Button asChild variant="ghost" size="sm" className="-ml-2 mb-4 h-8 text-muted-foreground"><Link to="/campaigns/$id" params={{ id }} search={{ edit: undefined }}><ArrowLeft size={14} /> {b.name || "Draft"}</Link></Button>
         <h1 className="mb-6 text-[22px] font-semibold tracking-[-0.02em]">Edit draft</h1>
         <BroadcastEditor key={b.id} domainId={did} initial={b} />
       </Page>
@@ -79,8 +81,8 @@ function BroadcastDetail() {
 
   return (
     <Page wide>
-      <FeatureNotice feature="Broadcasts" />
-      <Button asChild variant="ghost" size="sm" className="-ml-2 mb-4 h-8 text-muted-foreground"><Link to="/broadcasts" search={{}}><ArrowLeft size={14} /> Broadcasts</Link></Button>
+      <FeatureNotice feature="Campaigns" />
+      <Button asChild variant="ghost" size="sm" className="-ml-2 mb-4 h-8 text-muted-foreground"><Link to="/campaigns" search={{}}><ArrowLeft size={14} /> Campaigns</Link></Button>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-2.5"><h1 className="truncate text-[20px] font-semibold tracking-[-0.02em]">{b.name || "Untitled"}</h1><Pill tone={TONE[b.status]}>{b.status}</Pill></div>
@@ -88,7 +90,7 @@ function BroadcastDetail() {
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">From {b.senders.length} address{b.senders.length === 1 ? "" : "es"}{b.replyTo && `, replies to ${b.replyTo}`} · to {seg ? seg.name : "everyone"} subscribed to {topic?.name ?? "—"}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {b.status === "draft" && <Button size="sm" asChild><Link to="/broadcasts/$id" params={{ id }} search={{ edit: true }}><Pencil size={13} /> Edit</Link></Button>}
+          {b.status === "draft" && <Button size="sm" asChild><Link to="/campaigns/$id" params={{ id }} search={{ edit: true }}><Pencil size={13} /> Edit</Link></Button>}
           {b.status === "scheduled" && <Button variant="outline" size="sm" className="text-rose hover:text-rose" onClick={() => setCancel(true)}><XCircle size={13} /> Cancel</Button>}
           <Button variant="outline" size="sm" onClick={() => setTestOpen(true)}><FlaskConical size={13} /> Send test</Button>
           <Button variant="outline" size="sm" onClick={() => dup.mutate()} disabled={dup.isPending}>{dup.isPending ? <Loader2 size={13} className="animate-spin" /> : <Copy size={13} />} Duplicate</Button>
@@ -106,11 +108,12 @@ function BroadcastDetail() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="space-y-4">
-          <Section title="Content">
+          <PageTabs value={tab} onChange={setTab} tabs={[{ id: "email", label: "Email" }, { id: "recipients", label: "Recipients", count: b.status === "draft" ? null : b.recipients }]} />
+          {tab === "email" && <Section title="Content">
             {/* Untrusted HTML never goes into the dashboard's own page: a frame that cannot run scripts. */}
             <EmailPreview html={b.html} empty="No content yet." initialDevice="desktop" />
-          </Section>
-          <Section title="Recipients" description={b.status === "draft" ? "Computed when the broadcast is sent." : `${num(b.recipients)} contacts, with each one's own email status`}>
+          </Section>}
+          {tab === "recipients" && <Section title="Recipients" description={b.status === "draft" ? "Computed when the campaign is sent." : `${num(b.recipients)} contacts, with each one's own email status`}>
             {b.status === "draft" ? <div className="px-5 py-6 text-[13px] text-muted-foreground">The segment and topic are evaluated at send time, so late unsubscribes are honored.</div> : (
               <>
                 <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-3">
@@ -134,23 +137,28 @@ function BroadcastDetail() {
                   ))}
                 </div>
                 {!recipients.data ? <Loading rows={3} /> : recipients.data.rows.length === 0 ? <div className="px-5 py-6 text-[13px] text-muted-foreground">{rf.q || rf.sender || rf.status ? "No recipients match." : "Per-recipient status appears as SES reports it."}</div> : (
-                  <table className={cn("w-full text-[13.5px]", recipients.isPlaceholderData && "opacity-60")}>
-                    <thead><tr className="border-b border-border bg-canvas/60 text-left text-[12px] text-muted-foreground"><th className="px-5 py-2.5 font-medium">Contact</th><th className="hidden px-3 py-2.5 font-medium md:table-cell">Sent from</th><th className="px-5 py-2.5 text-right font-medium">Status</th></tr></thead>
-                    <tbody className="divide-y divide-border">
-                      {recipients.data.rows.map((r) => (
-                        <tr key={r.contactId} className="cursor-pointer hover:bg-canvas" onClick={() => r.emailId ? navigate({ to: "/emails/$id", params: { id: r.emailId } }) : navigate({ to: "/contacts/$id", params: { id: r.contactId } })}>
-                          <td className="px-5 py-2.5"><span className="font-medium">{r.name}</span> <span className="text-[12.5px] text-muted-foreground">{r.email}</span></td>
-                          <td className="mono hidden px-3 py-2.5 text-[12px] text-muted-foreground md:table-cell">{r.sender || "—"}</td>
-                          <td className="px-5 py-2.5 text-right"><StatusBadge status={r.status} /></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  <CardList inset className={cn(recipients.isPlaceholderData && "opacity-60")}>
+                    {recipients.data.rows.map((r) => {
+                      const shown = r.name?.trim() || r.email;
+                      const sub = [shown !== r.email ? r.email : null, r.sender ? `from ${r.sender}` : null].filter(Boolean).join(" · ");
+                      return (
+                        <CardRow
+                          key={r.contactId}
+                          inset
+                          onClick={() => r.emailId ? navigate({ to: "/emails/$id", params: { id: r.emailId } }) : navigate({ to: "/contacts/$id", params: { id: r.contactId } })}
+                          leading={<DefaultAvatar seed={r.email.toLowerCase()} className="h-8 w-8 bg-muted" />}
+                          title={shown}
+                          badges={<StatusBadge status={r.status} />}
+                          subtitle={sub || undefined}
+                        />
+                      );
+                    })}
+                  </CardList>
                 )}
                 {recipients.data && <Pager page={recipients.data.page} total={recipients.data.total} pageSize={recipients.data.pageSize} onPage={(page) => setRf((x) => ({ ...x, page }))} />}
               </>
             )}
-          </Section>
+          </Section>}
         </div>
         <div className="space-y-4">
           <Section title="Timeline">
@@ -182,7 +190,7 @@ function BroadcastDetail() {
         </div>
       </div>
 
-      <ConfirmDialog open={cancel} onOpenChange={setCancel} title="Cancel this broadcast?" description={`It was going out ${b.scheduledFor ? dateTime(b.scheduledFor) : "soon"}. It stays here as canceled; duplicate it to send later.`} label="Cancel broadcast" onConfirm={() => cancelM.mutate()} busy={cancelM.isPending} />
+      <ConfirmDialog open={cancel} onOpenChange={setCancel} title="Cancel this campaign?" description={`It was going out ${b.scheduledFor ? dateTime(b.scheduledFor) : "soon"}. It stays here as canceled; duplicate it to send later.`} label="Cancel campaign" onConfirm={() => cancelM.mutate()} busy={cancelM.isPending} />
       <Dialog open={testOpen} onOpenChange={setTestOpen}>
         <DialogContent className="sm:max-w-[400px]">
           <DialogHeader><DialogTitle>Send a test</DialogTitle><DialogDescription>Rendered with sample contact data, subject prefixed with [TEST].</DialogDescription></DialogHeader>

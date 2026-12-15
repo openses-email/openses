@@ -1,5 +1,5 @@
-import { and, asc, count, desc, emails, eq, ilike, inArray, messages, or, threads } from "@openses/db";
-import type { Account, Domain, Email, Message, MessageAttachment, Thread } from "@openses/db";
+import { and, asc, count, desc, emails, eq, ilike, inArray, messages, or, sql, threadDrafts, threads } from "@openses/db";
+import type { Account, Domain, Email, Message, MessageAttachment, Thread, ThreadDraft } from "@openses/db";
 import { db } from "@/db";
 import { ApiError } from "@/lib/errors";
 import { ids } from "@/lib/ids";
@@ -11,12 +11,26 @@ import { resolveCidReferences } from "@/lib/html";
 import { presignObject, putObject } from "@openses/ses";
 import { clientsFor } from "./aws";
 import { getDomain } from "./domains";
+import * as triage from "./triage";
+import { assertSee, threadCondition, type InboxAccess } from "@/auth/inbox-access";
 
-export interface ThreadFilter { inboxId?: string; q?: string; unread?: boolean; archived?: boolean; limit?: number; offset?: number }
+export interface ThreadFilter { inboxId?: string; q?: string; unread?: boolean; archived?: boolean; spam?: boolean; sent?: boolean; drafts?: boolean; limit?: number; offset?: number }
 
-function threadWhere(accountId: string, domainId: string | string[], f: ThreadFilter) {
+/** When the inbox last sent a message in the thread; null for threads it never wrote in. */
+const lastSentAt = sql`(select max(m.occurred_at) from messages m where m.thread_id = ${threads.id} and m.direction = 'out')`;
+
+/** Whether a reply to the thread is written and not sent yet. */
+const hasDraft = sql`exists (select 1 from thread_drafts d where d.thread_id = ${threads.id})`;
+
+/**
+ * Spam is its own folder: it holds every spam thread, and no other view shows one. Sent holds
+ * every conversation the inbox wrote in, archived or not (a new message with no reply too), but
+ * not spam. Drafts holds every conversation with an unsent reply, on the same terms.
+ */
+function threadWhere(access: InboxAccess, accountId: string, domainId: string | string[], f: ThreadFilter) {
   return and(
-    eq(threads.accountId, accountId), Array.isArray(domainId) ? inArray(threads.domainId, domainId) : eq(threads.domainId, domainId), eq(threads.archived, !!f.archived),
+    eq(threads.accountId, accountId), threadCondition(access), Array.isArray(domainId) ? inArray(threads.domainId, domainId) : eq(threads.domainId, domainId),
+    f.sent ? and(eq(threads.spam, false), sql`${lastSentAt} is not null`) : f.drafts ? and(eq(threads.spam, false), hasDraft) : and(eq(threads.spam, !!f.spam), f.spam ? undefined : eq(threads.archived, !!f.archived)),
     f.inboxId ? eq(threads.inboxId, f.inboxId) : undefined,
     f.unread ? eq(threads.unread, true) : undefined,
     f.q ? or(ilike(threads.subject, `%${f.q}%`), ilike(threads.participantEmail, `%${f.q}%`), ilike(threads.participantName, `%${f.q}%`)) : undefined,
@@ -24,24 +38,67 @@ function threadWhere(accountId: string, domainId: string | string[], f: ThreadFi
 }
 
 /** Threads of one domain, or of several, most recent first. */
-export async function listThreads(accountId: string, domainId: string | string[], f: ThreadFilter = {}): Promise<Thread[]> {
-  return db.query.threads.findMany({ where: threadWhere(accountId, domainId, f), orderBy: [desc(threads.lastMessageAt), desc(threads.id)], limit: f.limit ?? 200, offset: f.offset });
+export async function listThreads(access: InboxAccess, accountId: string, domainId: string | string[], f: ThreadFilter = {}): Promise<Thread[]> {
+  // Sent is ordered by the last message sent, not the last one received.
+  const order = f.sent ? [sql`${lastSentAt} desc`, desc(threads.id)] : [desc(threads.lastMessageAt), desc(threads.id)];
+  return db.select().from(threads).where(threadWhere(access, accountId, domainId, f)).orderBy(...order).limit(f.limit ?? 200).offset(f.offset ?? 0);
 }
 
 /** One page of a domain's threads, most recent first, with how many match in all. */
-export async function pageThreads(accountId: string, domainId: string, f: ThreadFilter, page: number, pageSize: number): Promise<{ rows: Thread[]; total: number }> {
+/** How many threads each folder holds, for the folder list of the mail menu. Inbox counts unread ones. */
+export async function folderCounts(access: InboxAccess, accountId: string, domainId: string | string[], f: Pick<ThreadFilter, "inboxId">) {
+  const n = async (g: ThreadFilter) => (await db.select({ n: count() }).from(threads).where(threadWhere(access, accountId, domainId, { ...f, ...g })))[0]?.n ?? 0;
+  const [unread, sent, drafts, archived, spam] = await Promise.all([n({ unread: true }), n({ sent: true }), n({ drafts: true }), n({ archived: true }), n({ spam: true })]);
+  return { unread, sent, drafts, archived, spam };
+}
+
+export async function pageThreads(access: InboxAccess, accountId: string, domainId: string | string[], f: ThreadFilter, page: number, pageSize: number): Promise<{ rows: Thread[]; total: number }> {
   const [rows, [t]] = await Promise.all([
-    listThreads(accountId, domainId, { ...f, limit: pageSize, offset: (page - 1) * pageSize }),
-    db.select({ n: count() }).from(threads).where(threadWhere(accountId, domainId, f)),
+    listThreads(access, accountId, domainId, { ...f, limit: pageSize, offset: (page - 1) * pageSize }),
+    db.select({ n: count() }).from(threads).where(threadWhere(access, accountId, domainId, f)),
   ]);
   return { rows, total: t?.n ?? 0 };
 }
 
-export async function getThread(accountId: string, id: string): Promise<{ thread: Thread; messages: Message[]; delivery: Map<string, Delivery> }> {
+/** A thread the access reaches, with its messages and unsent reply; threads of other inboxes are not found. */
+export async function getThread(access: InboxAccess, accountId: string, id: string): Promise<{ thread: Thread; messages: Message[]; delivery: Map<string, Delivery>; draft: ThreadDraft | null }> {
   const thread = await db.query.threads.findFirst({ where: and(eq(threads.id, id), eq(threads.accountId, accountId)) });
   if (!thread) throw ApiError.notFound("thread");
+  assertSee(access, thread.inboxId);
   const rows = await db.query.messages.findMany({ where: eq(messages.threadId, id), orderBy: asc(messages.occurredAt) });
-  return { thread, messages: rows, delivery: await deliveryOf(rows) };
+  return { thread, messages: rows, delivery: await deliveryOf(rows), draft: (await draftsOf([id])).get(id) ?? null };
+}
+
+/** The unsent replies of these threads, by thread id. */
+export async function draftsOf(threadIds: string[]): Promise<Map<string, ThreadDraft>> {
+  if (!threadIds.length) return new Map();
+  const rows = await db.select().from(threadDrafts).where(inArray(threadDrafts.threadId, threadIds));
+  return new Map(rows.map((d) => [d.threadId, d]));
+}
+
+export const DRAFT_MAX = 200_000;
+
+export interface DraftInput { text: string; html?: string; source?: "user" | "ai"; authorId?: string | null }
+
+/**
+ * Keeps a reply to the thread without sending it, replacing the one kept before: a thread has one
+ * draft, and whoever reaches the thread sees and may finish it. Saving an empty reply removes it.
+ */
+export async function saveDraft(access: InboxAccess, accountId: string, threadId: string, input: DraftInput): Promise<ThreadDraft | null> {
+  const { thread } = await getThread(access, accountId, threadId);
+  if (!input.text.trim()) {
+    await db.delete(threadDrafts).where(eq(threadDrafts.threadId, thread.id));
+    return null;
+  }
+  const values = { text: input.text, html: input.html ?? null, source: input.source ?? "user" as const, authorId: input.authorId ?? null };
+  const [row] = await db.insert(threadDrafts).values({ threadId: thread.id, accountId, ...values })
+    .onConflictDoUpdate({ target: threadDrafts.threadId, set: { ...values, updatedAt: new Date() } }).returning();
+  return row!;
+}
+
+export async function discardDraft(access: InboxAccess, accountId: string, threadId: string): Promise<void> {
+  const { thread } = await getThread(access, accountId, threadId);
+  await db.delete(threadDrafts).where(eq(threadDrafts.threadId, thread.id));
 }
 
 export type Delivery = { status: Email["status"]; at: string | null; detail: string | null };
@@ -55,22 +112,37 @@ async function deliveryOf(rows: Message[]): Promise<Map<string, Delivery>> {
   if (!ids.length) return new Map();
   const sent = await db.select({ id: emails.id, status: emails.status, error: emails.error, timeline: emails.timeline }).from(emails).where(inArray(emails.id, ids));
   return new Map(sent.map((e) => {
-    const last = e.timeline.at(-1);
+    const last = e.timeline.findLast((t) => !t.automatic);
     return [e.id, { status: e.status, at: last?.at ?? null, detail: e.error ?? last?.detail ?? null }];
   }));
 }
 
 /** Opening a thread marks it read. */
-export async function openThread(accountId: string, id: string) {
-  const result = await getThread(accountId, id);
+export async function openThread(access: InboxAccess, accountId: string, id: string) {
+  const result = await getThread(access, accountId, id);
   if (result.thread.unread) await db.update(threads).set({ unread: false }).where(eq(threads.id, id));
   return { ...result, thread: { ...result.thread, unread: false } };
 }
 
-export async function updateThread(accountId: string, id: string, patch: Partial<Pick<Thread, "unread" | "archived" | "label">>): Promise<Thread> {
-  await getThread(accountId, id);
-  const [row] = await db.update(threads).set(patch).where(eq(threads.id, id)).returning();
+/**
+ * Marking a thread spam by hand moves it and nothing more. Taking it out of spam also teaches
+ * triage: the sender goes on the allowed list, so the same mistake is not made twice.
+ */
+export async function updateThread(access: InboxAccess, accountId: string, id: string, patch: Partial<Pick<Thread, "unread" | "archived" | "label" | "spam">>): Promise<Thread> {
+  if (access.kind === "mailbox" && patch.label !== undefined) throw ApiError.forbidden("labels are not available for mailbox users");
+  const { thread } = await getThread(access, accountId, id);
+  const rescued = patch.spam === false && thread.spam;
+  const [row] = await db.update(threads).set({ ...patch, ...(patch.spam ? { unread: false } : {}), ...(rescued ? { archived: false, triage: null } : {}) }).where(eq(threads.id, id)).returning();
+  if (rescued) await triage.allowSenderOf(thread);
   return row!;
+}
+
+/** Moves the thread to spam and refuses later mail from its sender. */
+export async function blockSender(access: InboxAccess, accountId: string, id: string): Promise<{ thread: Thread; blocked: string | null }> {
+  const { thread } = await getThread(access, accountId, id);
+  const blocked = await triage.blockSenderOf(thread);
+  const [row] = await db.update(threads).set({ spam: true, unread: false }).where(eq(threads.id, id)).returning();
+  return { thread: row!, blocked };
 }
 
 /** The address of ours the correspondent last wrote to, so replies come from the same alias. */
@@ -102,21 +174,43 @@ async function storeSentAttachments(account: Account, domain: Domain, messageId:
   }
 }
 
+/** SES refuses a header value longer than 995 characters; this leaves room to spare. */
+const HEADER_MAX = 900;
+
+/**
+ * The References header for a reply to the message whose chain is `ids`, oldest first. A long
+ * conversation does not fit in one header, so it keeps the first message and as many of the
+ * latest as fit: the two ends are what mail clients thread by.
+ */
+export function referencesHeader(ids: string[]): string {
+  const chain = ids.filter((id) => id && id.length <= HEADER_MAX);
+  if (chain.join(" ").length <= HEADER_MAX) return chain.join(" ");
+  const first = chain[0]!;
+  const latest: string[] = [];
+  let length = first.length;
+  for (const id of chain.slice(1).reverse()) {
+    if (length + 1 + id.length > HEADER_MAX) break;
+    latest.unshift(id);
+    length += 1 + id.length;
+  }
+  return [first, ...latest].join(" ");
+}
+
 /**
  * Replies as the inbox: In-Reply-To and References point at the last message so mail clients
  * keep the conversation together, and the inbox reply-to is set.
  */
-export async function reply(account: Account, threadId: string, input: { text: string; html?: string; attachments?: AttachmentInput[] }): Promise<Thread> {
-  const { thread, messages: rows } = await getThread(account.id, threadId);
+export async function reply(access: InboxAccess, account: Account, threadId: string, input: { text: string; html?: string; attachments?: AttachmentInput[] }): Promise<Thread> {
+  const { thread, messages: rows } = await getThread(access, account.id, threadId);
   const inbox = await getInbox(account.id, thread.inboxId);
   const { main, aliases } = await family(account.id, thread.domainId);
   const hosts = new Set([main, ...aliases].map((d) => d.name));
   const from = ourAddress(rows, `${inbox.localPart}@${main.name}`, hosts);
   const last = [...rows].reverse().find((m) => m.messageId);
   const headers: Record<string, string> = {};
-  if (last?.messageId) {
+  if (last?.messageId && last.messageId.length <= HEADER_MAX) {
     headers["In-Reply-To"] = last.messageId;
-    headers.References = [...last.references, last.messageId].slice(-20).join(" ");
+    headers.References = referencesHeader([...last.references, last.messageId]);
   }
   const subject = /^re:/i.test(thread.subject) ? thread.subject : `Re: ${thread.subject}`;
   const email = await emailService.send(account, {
@@ -130,7 +224,9 @@ export async function reply(account: Account, threadId: string, input: { text: s
     inReplyTo: last?.messageId ?? null, references: last?.messageId ? [...last.references, last.messageId] : [], emailId: email.id,
     ...(await storeSentAttachments(account, main, messageId, input.attachments)),
   });
-  const [row] = await db.update(threads).set({ snippet: input.text.replace(/\s+/g, " ").trim().slice(0, 120), lastMessageAt: new Date(), unread: false, archived: false }).where(eq(threads.id, thread.id)).returning();
+  // The reply is sent: what was kept of it is no longer a draft.
+  await db.delete(threadDrafts).where(eq(threadDrafts.threadId, thread.id));
+  const [row] = await db.update(threads).set({ snippet: input.text.replace(/\s+/g, " ").trim().slice(0, 120), lastMessageAt: new Date(), unread: false, archived: false, spam: false }).where(eq(threads.id, thread.id)).returning();
   return row!;
 }
 
@@ -138,8 +234,8 @@ export async function reply(account: Account, threadId: string, input: { text: s
  * Sends the whole conversation to someone else as one email from the inbox. The forward shows in
  * the email log; the thread itself stays between the inbox and its correspondent.
  */
-export async function forward(account: Account, threadId: string, input: { to: string; note?: string }): Promise<void> {
-  const { thread, messages: rows } = await getThread(account.id, threadId);
+export async function forward(access: InboxAccess, account: Account, threadId: string, input: { to: string; note?: string }): Promise<void> {
+  const { thread, messages: rows } = await getThread(access, account.id, threadId);
   const inbox = await getInbox(account.id, thread.inboxId);
   const { main, aliases } = await family(account.id, thread.domainId);
   const from = ourAddress(rows, `${inbox.localPart}@${main.name}`, new Set([main, ...aliases].map((d) => d.name)));
@@ -154,7 +250,8 @@ export async function forward(account: Account, threadId: string, input: { to: s
 export interface ComposeInput { from?: string; to: string; cc?: string[]; bcc?: string[]; subject: string; text: string; html?: string; attachments?: AttachmentInput[] }
 
 /** A new conversation started from an inbox (or one of its alias addresses). */
-export async function compose(account: Account, inboxId: string, input: ComposeInput): Promise<Thread> {
+export async function compose(access: InboxAccess, account: Account, inboxId: string, input: ComposeInput): Promise<Thread> {
+  assertSee(access, inboxId, "inbox");
   const inbox = await getInbox(account.id, inboxId);
   const { main, aliases } = await family(account.id, inbox.domainId);
   let from = `${inbox.localPart}@${main.name}`;
@@ -182,7 +279,17 @@ export async function compose(account: Account, inboxId: string, input: ComposeI
   return thread!;
 }
 
-export function serializeThread(t: Thread, rows: Message[] = [], delivery: Map<string, Delivery> = new Map()) {
+export function serializeDraft(d: ThreadDraft) {
+  return { text: d.text, html: d.html ?? undefined, source: d.source, updatedAt: d.updatedAt.toISOString() };
+}
+
+/** For a list row: that the thread has a draft and how it starts, without the whole body. */
+export function draftSummary(d: ThreadDraft) {
+  return { text: d.text.replace(/\s+/g, " ").trim().slice(0, 120), source: d.source, updatedAt: d.updatedAt.toISOString() };
+}
+
+/** `restricted` (mailbox users) leaves out labels and triage, which they do not have. */
+export function serializeThread(t: Thread, rows: Message[] = [], delivery: Map<string, Delivery> = new Map(), restricted = false, draft?: ReturnType<typeof serializeDraft> | ReturnType<typeof draftSummary> | null) {
   return {
     id: t.id,
     domainId: t.domainId,
@@ -193,8 +300,11 @@ export function serializeThread(t: Thread, rows: Message[] = [], delivery: Map<s
     snippet: t.snippet,
     unread: t.unread,
     archived: t.archived,
-    label: t.label ?? undefined,
+    label: restricted ? undefined : t.label ?? undefined,
+    spam: t.spam,
+    triage: restricted ? undefined : t.triage ?? undefined,
     updatedAt: t.lastMessageAt.toISOString(),
+    draft: draft ?? undefined,
     messages: rows.map((m) => ({
       id: m.id, from: m.from, fromName: m.fromName, to: m.to.join(", "), cc: m.cc.length ? m.cc.join(", ") : undefined, at: m.occurredAt.toISOString(),
       text: m.text,
@@ -213,8 +323,8 @@ export function attachmentUrl(threadId: string, messageId: string, index: number
 }
 
 /** A short-lived link to one stored attachment of a message; `download` makes the browser save it. */
-export async function attachmentLink(accountId: string, threadId: string, messageId: string, index: number, download = false): Promise<string> {
-  const { thread, messages: rows } = await getThread(accountId, threadId);
+export async function attachmentLink(access: InboxAccess, accountId: string, threadId: string, messageId: string, index: number, download = false): Promise<string> {
+  const { thread, messages: rows } = await getThread(access, accountId, threadId);
   const m = rows.find((x) => x.id === messageId);
   const a = m?.attachments[index];
   if (!m || !a?.key || !m.s3Bucket) throw ApiError.notFound("attachment");

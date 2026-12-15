@@ -6,8 +6,8 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useDomain } from "@/lib/domain";
 import { dateTime, time } from "@/lib/format";
-import { Page, Section, Kv, Loading } from "@/components/page";
-import { StatusBadge, EventIcon, EVENT_META, Pill } from "@/components/status";
+import { Page, Section, Kv, Loading, EmptyNote } from "@/components/page";
+import { StatusBadge, EventIcon, EVENT_META, Pill, TagChip } from "@/components/status";
 import { ConfirmDialog } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -17,7 +17,7 @@ import { EmailPreview } from "@/components/email-preview";
 
 export const Route = createFileRoute("/_app/emails/$id")({ component: EmailDetail });
 
-const SOURCE_LABEL: Record<string, string> = { api: "API", dashboard: "Dashboard", sequence: "Sequence", broadcast: "Broadcast", inbox: "Inbox reply" };
+const SOURCE_LABEL: Record<string, string> = { api: "API", dashboard: "Dashboard", sequence: "Automation", broadcast: "Campaign", inbox: "Inbox reply" };
 
 function EmailDetail() {
   const { id } = Route.useParams();
@@ -59,7 +59,7 @@ function EmailDetail() {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
           <Section title="Content" actions={
             <Tabs value={view} onValueChange={(v) => setView(v as typeof view)}>
@@ -88,7 +88,10 @@ function EmailDetail() {
             </Section>
           )}
 
-          <Section title="Events" description="Straight from your SES configuration set">
+        </div>
+
+        <div className="space-y-4">
+          <Section title="Timeline" description="What happened to this email, from SES">
             {e.events.length === 0 ? <div className="px-5 py-6 text-[13px] text-muted-foreground">{e.status === "scheduled" && e.scheduledFor ? `Scheduled for ${dateTime(e.scheduledFor)}. Nothing has happened yet.` : e.status === "canceled" ? "Canceled before sending." : "No events yet."}</div> : (
               <ol className="relative px-5 py-2">
                 {e.events.map((ev, i) => (
@@ -97,19 +100,17 @@ function EmailDetail() {
                     <EventIcon type={ev.type} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline justify-between gap-3">
-                        <span className="text-[13.5px] font-medium">{EVENT_META[ev.type].label}</span>
-                        <span className="mono shrink-0 text-[12px] text-muted-foreground">{time(ev.at)}</span>
+                        <span className="text-[13.5px] font-medium">{ev.automatic ? "Automatic open" : EVENT_META[ev.type].label}</span>
+                        <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">{time(ev.at)}</span>
                       </div>
-                      {ev.detail && <div className={cn("mono mt-0.5 text-[12px] text-muted-foreground", (ev.type === "bounce" || ev.type === "complaint" || ev.type === "reject") && "text-rose")}>{ev.detail}</div>}
+                      {ev.automatic && <div className="mt-0.5 text-[12px] text-muted-foreground">The receiving mail server checked the images on arrival. Not counted as opened.</div>}
+                      {ev.detail && <div className={cn("mono mt-0.5 break-all text-[11px] text-muted-foreground", (ev.type === "bounce" || ev.type === "complaint" || ev.type === "reject") && "text-rose")}>{ev.detail}</div>}
                     </div>
                   </li>
                 ))}
               </ol>
             )}
           </Section>
-        </div>
-
-        <div className="space-y-4">
           <Section title="Details">
             <div className="divide-y divide-border px-5">
               <Kv k="ID" v={<span className="inline-flex items-center gap-1">{e.id}<button onClick={() => copy(e.id)} className="text-muted-foreground hover:text-foreground"><Copy size={12} /></button></span>} mono />
@@ -117,10 +118,10 @@ function EmailDetail() {
               <Kv k="Region" v={e.region} mono />
               <Kv k="Domain" v={dname} mono />
               <Kv k="API key" v={e.apiKey} />
-              <Kv k="Tag" v={e.tag ?? "—"} mono />
+              <Kv k="Tag" v={e.tag ? <TagChip tag={e.tag} /> : "—"} />
               <Kv k="Source" v={
-                e.source === "sequence" && e.sourceRef ? <Link to="/sequences/$id" params={{ id: e.sourceRef }} className="underline">Sequence</Link>
-                : e.source === "broadcast" && e.sourceRef ? <Link to="/broadcasts/$id" params={{ id: e.sourceRef }} className="underline">Broadcast</Link>
+                e.source === "sequence" && e.sourceRef ? <Link to="/automations/$id" params={{ id: e.sourceRef }} className="underline">Automation</Link>
+                : e.source === "broadcast" && e.sourceRef ? <Link to="/campaigns/$id" params={{ id: e.sourceRef }} className="underline">Campaign</Link>
                 : SOURCE_LABEL[e.source]
               } />
               {e.replyTo && <Kv k="Reply-to" v={e.replyTo} mono />}
@@ -129,7 +130,7 @@ function EmailDetail() {
             </div>
           </Section>
           <Section title="Webhook deliveries" description="Endpoints that received events for this email">
-            {!deliveries.data ? <Loading rows={2} /> : deliveries.data.length === 0 ? <div className="px-5 py-4 text-[12.5px] text-muted-foreground">No deliveries yet.</div> : (
+            {!deliveries.data ? <Loading rows={2} /> : deliveries.data.length === 0 ? <EmptyNote size={44} className="py-5" mood="listening" title="No webhook deliveries" /> : (
               <ul className="divide-y divide-border">
                 {deliveries.data.map((d) => (
                   <li key={d.id} className="px-5 py-2.5 text-[12.5px]">

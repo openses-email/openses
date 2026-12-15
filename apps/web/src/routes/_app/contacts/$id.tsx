@@ -7,7 +7,8 @@ import { api } from "@/lib/api";
 import { useDomain } from "@/lib/domain";
 import type { Contact } from "@/lib/types";
 import { relative, dateOnly } from "@/lib/format";
-import { Page, Section, Loading, Kv } from "@/components/page";
+import { Page, PageTabs, Section, Loading, Kv, EmptyNote } from "@/components/page";
+import { DefaultAvatar } from "@/components/avatar";
 import { Pill, StatusBadge } from "@/components/status";
 import { Field, KvEditor, ConfirmDialog } from "@/components/form";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ function ContactDetail() {
   const [form, setForm] = useState<{ name: string; company: string; plan: string; country: string } | null>(null);
   const [props, setProps] = useState<Record<string, string> | null>(null);
   const [del, setDel] = useState(false);
+  const [tab, setTab] = useState<"emails" | "profile">("emails");
   const [unsubOpen, setUnsubOpen] = useState(false);
   const unsubAll = useMutation({ mutationFn: () => api.unsubscribeAll(id), onSuccess: () => { refresh(); setUnsubOpen(false); toast.success("Unsubscribed from everything"); } });
   if (!c) return <Page><Loading /></Page>;
@@ -43,15 +45,23 @@ function ContactDetail() {
     <Page wide>
       <Button asChild variant="ghost" size="sm" className="-ml-2 mb-4 h-8 text-muted-foreground"><Link to="/contacts" search={{}}><ArrowLeft size={14} /> Contacts</Link></Button>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5"><h1 className="text-[20px] font-semibold tracking-[-0.02em]">{c.name}</h1>{c.unsubscribedAt ? <Pill tone="rose">unsubscribed</Pill> : c.topics.length ? <Pill tone="brand">{c.topics.length} topic{c.topics.length === 1 ? "" : "s"}</Pill> : <Pill>transactional only</Pill>}<Pill>{c.source}</Pill></div>
+        <div className="flex min-w-0 items-center gap-4">
+          <DefaultAvatar seed={c.email.toLowerCase()} className="h-14 w-14 shrink-0 bg-muted" />
+          <div className="min-w-0">
+          <div className="flex items-center gap-2.5"><h1 className="text-[20px] font-semibold tracking-[-0.02em]">{c.name || c.email}</h1>{c.unsubscribedAt ? <Pill tone="rose">unsubscribed</Pill> : c.topics.length ? <Pill tone="brand">{c.topics.length} topic{c.topics.length === 1 ? "" : "s"}</Pill> : <Pill>transactional only</Pill>}<Pill>{c.source}</Pill></div>
           <p className="mt-1 text-[13.5px] text-muted-foreground">{c.email} · created {dateOnly(c.createdAt)}{c.lastEmailAt && ` · last email ${relative(c.lastEmailAt)}`}</p>
+          </div>
         </div>
-        <Button variant="outline" size="sm" asChild><Link to="/emails" search={{ compose: true }}><Mail size={13} /> Send an email</Link></Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" asChild><Link to="/emails" search={{ compose: true }}><Mail size={13} /> Send an email</Link></Button>
+          <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-rose" title="Delete contact" aria-label="Delete contact" onClick={() => setDel(true)}><Trash2 size={14} /></Button>
+        </div>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="space-y-4">
+          <PageTabs value={tab} onChange={setTab} tabs={[{ id: "emails", label: "Emails", count: emails.data?.length ?? null }, { id: "profile", label: "Profile" }]} />
+          {tab === "profile" && <>
           <Section title="Details">
             <div className="grid gap-4 p-5 sm:grid-cols-2">
               <Field label="Name"><Input value={f.name} onChange={(e) => setForm({ ...f, name: e.target.value })} className="h-9" /></Field>
@@ -65,15 +75,16 @@ function ContactDetail() {
             <div className="p-5"><KvEditor value={p} onChange={setProps} /></div>
             <div className="flex justify-end border-t border-border px-5 py-3"><Button size="sm" disabled={!props || update.isPending} onClick={() => update.mutate({ properties: p }, { onSuccess: () => setProps(null) })}>Save</Button></div>
           </Section>
-          <Section title="Recent emails" description="Everything sent to this address on this domain">
-            {!emails.data ? <Loading rows={3} /> : emails.data.length === 0 ? <div className="px-5 py-6 text-[13px] text-muted-foreground">No emails yet.</div> : (
+          </>}
+          {tab === "emails" && <Section title="Recent emails" description="Everything sent to this address on this domain">
+            {!emails.data ? <Loading rows={3} /> : emails.data.length === 0 ? <EmptyNote title="No emails yet" hint="Emails sent to this person will show up here." /> : (
               <ul className="divide-y divide-border">
                 {emails.data.map((e) => (
                   <li key={e.id}><Link to="/emails/$id" params={{ id: e.id }} className="flex items-center gap-3 px-5 py-2.5 hover:bg-canvas"><span className="min-w-0 flex-1 truncate text-[13.5px]">{e.subject}</span><StatusBadge status={e.status} /><span className="w-16 text-right text-[12px] text-muted-foreground">{relative(e.createdAt)}</span></Link></li>
                 ))}
               </ul>
             )}
-          </Section>
+          </Section>}
         </div>
 
         <div className="space-y-4">
@@ -81,7 +92,7 @@ function ContactDetail() {
             <div className="divide-y divide-border">
               {topics.data?.map((t) => (
                 <div key={t.id} className="flex items-center justify-between gap-3 px-5 py-2.5">
-                  <div className="min-w-0"><div className="text-[13px]">{t.name}</div><div className="mono text-[11.5px] text-muted-foreground">{t.slug}</div></div>
+                  <div className="min-w-0"><div className="text-[13px]">{t.name}</div><div className="text-[11.5px] text-muted-foreground">{t.subscribers ? `${t.subscribers.toLocaleString()} subscribers` : t.slug}</div></div>
                   <Switch checked={c.topics.includes(t.id)} onCheckedChange={(v) => update.mutate({ topics: v ? [...c.topics, t.id] : c.topics.filter((x) => x !== t.id) })} />
                 </div>
               ))}
@@ -93,24 +104,20 @@ function ContactDetail() {
                 : <div className="text-[12.5px] text-muted-foreground">Not on any topic.</div>}
             </div>
           </Section>
-          <Section title="Sequences">
-            {c.sequences.length === 0 ? <div className="px-5 py-4 text-[13px] text-muted-foreground">Not in any sequence.</div> : (
+          <Section title="Automations">
+            {c.sequences.length === 0 ? <div className="px-5 py-4 text-[13px] text-muted-foreground">Not in any automation.</div> : (
               <ul className="divide-y divide-border">
-                {c.sequences.map((sid) => <li key={sid}><Link to="/sequences/$id" params={{ id: sid }} className="flex items-center gap-2 px-5 py-2.5 text-[13.5px] hover:bg-canvas"><GitBranch size={13} className="text-violet" />{sequences.data?.find((s) => s.id === sid)?.name ?? sid}<Pill tone="violet" className="ml-auto">active</Pill></Link></li>)}
+                {c.sequences.map((sid) => <li key={sid}><Link to="/automations/$id" params={{ id: sid }} className="flex items-center gap-2 px-5 py-2.5 text-[13.5px] hover:bg-canvas"><GitBranch size={13} className="text-violet" />{sequences.data?.find((s) => s.id === sid)?.name ?? sid}<Pill tone="violet" className="ml-auto">active</Pill></Link></li>)}
               </ul>
             )}
           </Section>
           <Section title="Ids">
             <div className="divide-y divide-border px-5"><Kv k="Contact" v={c.id} mono /><Kv k="Domain" v={c.domainId} mono /></div>
           </Section>
-          <div className="frame flex items-center justify-between px-5 py-3">
-            <div className="text-[12.5px] text-muted-foreground">Removes the contact and its consent record.</div>
-            <Button variant="outline" size="sm" className="text-rose hover:text-rose" onClick={() => setDel(true)}><Trash2 size={13} /> Delete</Button>
-          </div>
         </div>
       </div>
       <ConfirmDialog open={unsubOpen} onOpenChange={setUnsubOpen} title="Unsubscribe from everything?" description={`${c.email} is removed from every topic and marked as unsubscribed, the same as clicking the link in an email. Transactional email still goes out.`} label="Unsubscribe" onConfirm={() => unsubAll.mutate()} busy={unsubAll.isPending} />
-      <ConfirmDialog open={del} onOpenChange={setDel} title="Delete this contact?" description={`${c.email} is removed from every segment and sequence. Email history is kept.`} onConfirm={() => remove.mutate()} busy={remove.isPending} />
+      <ConfirmDialog open={del} onOpenChange={setDel} title="Delete this contact?" description={`${c.email} is removed from every segment and automation. Email history is kept.`} onConfirm={() => remove.mutate()} busy={remove.isPending} />
     </Page>
   );
 }

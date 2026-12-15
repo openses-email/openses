@@ -1,6 +1,12 @@
 import { ext } from "@/extensions";
-import { and, count, desc, domains, emails, eq, gte, ilike, inArray, jobs, or, sql } from "@openses/db";
+import { and, count, desc, domains, emails, eq, gte, ilike, inArray, jobs, or, sql, templates } from "@openses/db";
 import type { Account, Domain, Email } from "@openses/db";
+
+/**
+ * Mail sent from a private inbox is part of that inbox's conversations, which only the people
+ * assigned to it read: it stays out of the email log, its search and the public API.
+ */
+export const notPrivateInboxMail = sql`not (${emails.source} = 'inbox' and coalesce(${emails.sourceRef}, '') in (select t.id from threads t join inboxes i on i.id = t.inbox_id where i.private))`;
 import { sendEmail as sesSend } from "@openses/ses";
 import { db } from "@/db";
 import { ApiError } from "@/lib/errors";
@@ -61,7 +67,7 @@ export async function send(account: Account, req: SendRequest): Promise<Email> {
   const domain = await senderDomain(account.id, req.from);
   if (req.templateId) {
     const rendered = await renderTemplate(account.id, req.templateId, req.variables ?? {}, [domain.id, domain.aliasOf ?? domain.id]);
-    req = { ...req, subject: req.subject || rendered.subject, html: req.html || rendered.html, text: req.text || rendered.text };
+    req = { ...req, subject: req.subject || rendered.subject, html: req.html || rendered.html, text: req.text || rendered.text, tags: { ...req.tags, template: rendered.id } };
   }
   if (!req.html && !req.text) throw ApiError.badRequest("empty_body", "html or text is required");
   if (!req.subject) throw ApiError.badRequest("empty_subject", "subject is required");
@@ -188,6 +194,10 @@ export interface EmailFilter {
   tag?: string;
   from?: string;
   days?: number;
+  /** Where emails came from, e.g. ["api", "dashboard"] for transactional mail. */
+  sources?: Email["source"][];
+  /** A transactional email type, as `types()` returns its key. */
+  type?: string;
   page?: number;
   pageSize?: number;
 }
@@ -197,11 +207,13 @@ export async function list(accountId: string, domainIds: string[], f: EmailFilte
   const pageSize = Math.min(f.pageSize ?? 25, 100);
   const page = Math.max(f.page ?? 1, 1);
   const where = and(
-    eq(emails.accountId, accountId),
+    eq(emails.accountId, accountId), notPrivateInboxMail,
     inArray(emails.domainId, domainIds.length ? domainIds : ["none"]),
     f.status ? eq(emails.status, f.status) : undefined,
     f.from ? eq(emails.from, f.from) : undefined,
     f.tag ? sql`${emails.tags}->>'tag' = ${f.tag}` : undefined,
+    f.sources?.length ? inArray(emails.source, f.sources) : undefined,
+    f.type ? sql`${typeKey} = ${f.type}` : undefined,
     f.days ? gte(emails.createdAt, new Date(Date.now() - f.days * 86_400_000)) : undefined,
     f.q ? or(ilike(emails.subject, `%${f.q}%`), ilike(emails.from, `%${f.q}%`), sql`${emails.to}::text ilike ${`%${f.q}%`}`, eq(emails.id, f.q)) : undefined,
   );
@@ -213,9 +225,39 @@ export async function list(accountId: string, domainIds: string[], f: EmailFilte
 }
 
 export async function get(accountId: string, emailId: string): Promise<Email> {
-  const email = await db.query.emails.findFirst({ where: and(eq(emails.id, emailId), eq(emails.accountId, accountId)) });
+  const [email] = await db.select().from(emails).where(and(eq(emails.id, emailId), eq(emails.accountId, accountId), notPrivateInboxMail)).limit(1);
   if (!email) throw ApiError.notFound("email");
   return email;
+}
+
+/** What makes two app emails "the same kind": the template they were sent with, else their tag, else their subject. */
+const typeKey = sql<string>`coalesce(${emails.tags}->>'template', ${emails.tags}->>'tag', ${emails.subject})`;
+
+/** Transactional emails grouped by kind (verification code, receipt, reset…), busiest first, over the last 90 days. */
+export async function types(accountId: string, domainIds: string[]) {
+  if (!domainIds.length) return [];
+  const since = new Date(Date.now() - 90 * 86_400_000);
+  const rows = await db
+    .select({
+      key: typeKey,
+      templateId: sql<string | null>`max(${emails.tags}->>'template')`,
+      tag: sql<string | null>`max(${emails.tags}->>'tag')`,
+      subject: sql<string>`max(${emails.subject})`,
+      sent: count(),
+      delivered: sql<number>`count(*) filter (where ${emails.status} in ('delivered','opened','clicked'))`.mapWith(Number),
+      opened: sql<number>`count(*) filter (where ${emails.status} in ('opened','clicked'))`.mapWith(Number),
+      bounced: sql<number>`count(*) filter (where ${emails.status} in ('bounced','complained','rejected','failed'))`.mapWith(Number),
+      lastSentAt: sql<string>`max(${emails.createdAt})`,
+    })
+    .from(emails)
+    .where(and(eq(emails.accountId, accountId), notPrivateInboxMail, inArray(emails.domainId, domainIds), or(eq(emails.source, "api"), and(eq(emails.source, "dashboard"), sql`${emails.tags}->>'template' is not null`)), gte(emails.createdAt, since)))
+    .groupBy(typeKey)
+    .orderBy(desc(count()))
+    .limit(60);
+  const tplIds = rows.map((r) => r.templateId).filter((x): x is string => !!x);
+  const names = tplIds.length ? await db.select({ id: templates.id, name: templates.name }).from(templates).where(and(eq(templates.accountId, accountId), inArray(templates.id, tplIds))) : [];
+  const nameOf = new Map(names.map((n) => [n.id, n.name]));
+  return rows.map((r) => ({ ...r, name: (r.templateId && nameOf.get(r.templateId)) || r.tag || r.subject, lastSentAt: new Date(r.lastSentAt).toISOString() }));
 }
 
 export async function tags(accountId: string, domainIds: string[]): Promise<string[]> {
@@ -251,6 +293,6 @@ export function serializeEmail(row: Email) {
     source: row.source,
     sourceRef: row.sourceRef ?? undefined,
     error: row.error ?? undefined,
-    events: row.timeline.map((e, i) => ({ id: `${row.id}:${i}`, type: e.type, at: e.at, detail: e.detail })),
+    events: row.timeline.map((e, i) => ({ id: `${row.id}:${i}`, type: e.type, at: e.at, detail: e.detail, ...(e.automatic ? { automatic: true } : {}) })),
   };
 }

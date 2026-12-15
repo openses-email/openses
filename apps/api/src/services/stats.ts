@@ -1,6 +1,8 @@
 import { and, apiKeys, contacts, count, desc, domains, emails, eq, gte, inArray, inboxes, isNotNull, isNull, members, or, sql, threads, webhooks } from "@openses/db";
 import type { Account } from "@openses/db";
 import { db } from "@/db";
+import { notPrivateInboxMail } from "./emails";
+import { threadCondition, type InboxAccess } from "@/auth/inbox-access";
 
 export interface DayStat {
   day: string;
@@ -48,9 +50,9 @@ export async function dailyStats(domainIds: string[], days = 14): Promise<DaySta
 }
 
 /** Unread, non-archived threads across the domain scope, for the Overview's inbox badge. */
-export async function unreadThreads(domainIds: string[]): Promise<number> {
+export async function unreadThreads(domainIds: string[], access: InboxAccess): Promise<number> {
   if (!domainIds.length) return 0;
-  const [row] = await db.select({ n: count() }).from(threads).where(and(inArray(threads.domainId, domainIds), eq(threads.unread, true), eq(threads.archived, false)));
+  const [row] = await db.select({ n: count() }).from(threads).where(and(inArray(threads.domainId, domainIds), threadCondition(access), eq(threads.unread, true), eq(threads.archived, false), eq(threads.spam, false)));
   return row?.n ?? 0;
 }
 
@@ -79,11 +81,11 @@ export function summarise(days: DayStat[], unread = 0) {
 /** The latest event of the most recently active emails, for the Overview activity list. */
 export async function recentActivity(domainIds: string[], limit = 12) {
   if (!domainIds.length) return [];
-  const rows = await db.query.emails.findMany({ where: and(inArray(emails.domainId, domainIds), isNotNull(emails.lastEventAt)), orderBy: desc(emails.lastEventAt), limit });
+  const rows = await db.select().from(emails).where(and(inArray(emails.domainId, domainIds), isNotNull(emails.lastEventAt), notPrivateInboxMail)).orderBy(desc(emails.lastEventAt)).limit(limit);
   return rows.flatMap((r) => {
-    const last = r.timeline.at(-1);
+    const last = r.timeline.findLast((e) => !e.automatic);
     if (!last) return [];
-    return [{ id: `${r.id}:${r.timeline.length - 1}`, domainId: r.domainId, type: last.type, at: last.at, text: `${last.type.replace("_", " ")} · ${r.to[0] ?? ""} · ${r.subject}`, href: `/emails/${r.id}` }];
+    return [{ id: `${r.id}:${r.timeline.lastIndexOf(last)}`, domainId: r.domainId, type: last.type, at: last.at, text: `${last.type.replace("_", " ")} · ${r.to[0] ?? ""} · ${r.subject}`, href: `/emails/${r.id}` }];
   });
 }
 

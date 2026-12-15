@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * A DNS name or value in a table cell: shortened to the cell's width (full text on hover) with a
- * copy button that always stays visible. Use inside a `table-fixed` table so long records never
+ * copy button that always stays visible. Use inside a card row so long records never
  * make the table scroll sideways.
  */
 export function CopyValue({ text, className }: { text: string; className?: string }) {

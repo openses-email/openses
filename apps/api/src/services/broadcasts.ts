@@ -9,7 +9,7 @@ import { getDomain } from "./domains";
 import * as emailService from "./emails";
 import { rulesToSql } from "./rules";
 import { getSegment } from "./segments";
-import { batchSize, nextTick, sliceSize, TICK_SEND_MS, CONTACT_RAW, contactVariables, formatFrom, marketingHeaders, personalise, personaliseHtml, pickSender, resolveSenders, tickMinutes, withUnsubscribeFooter } from "./sending";
+import { batchSize, nextTick, sliceSize, TICK_SEND_MS, CONTACT_RAW, contactVariables, formatFrom, marketingHeaders, personalise, personaliseHtml, pickSender, resolveSenders, tickMinutes, withUnsubscribeText, withUnsubscribeFooter } from "./sending";
 import { suppressedAmong } from "./suppressions";
 import { renderTemplate } from "./templates";
 import { linkBaseFor } from "./link-domains";
@@ -23,7 +23,7 @@ export function listBroadcasts(accountId: string, domainId: string): Promise<Bro
 
 export async function getBroadcast(accountId: string, id: string): Promise<Broadcast> {
   const row = await db.query.broadcasts.findFirst({ where: and(eq(broadcasts.id, id), eq(broadcasts.accountId, accountId)) });
-  if (!row) throw ApiError.notFound("broadcast");
+  if (!row) throw ApiError.notFound("campaign");
   return row;
 }
 
@@ -48,12 +48,12 @@ export async function estimateRecipients(accountId: string, b: Pick<Broadcast, "
  * sending now. Only drafts and scheduled broadcasts can be changed.
  */
 export async function save(account: Account, domainId: string, input: BroadcastInput & { id?: string }, action: Action): Promise<Broadcast> {
-  await ext.beforeUse?.(account, "Broadcasts");
+  await ext.beforeUse?.(account, "Campaigns");
   await getDomain(account.id, domainId);
   let row: Broadcast;
   if (input.id) {
     const current = await getBroadcast(account.id, input.id);
-    if (current.status !== "draft" && current.status !== "scheduled") throw new ApiError(409, "broadcast_locked", `a ${current.status} broadcast cannot be edited`);
+    if (current.status !== "draft" && current.status !== "scheduled") throw new ApiError(409, "broadcast_locked", `a ${current.status} campaign cannot be edited`);
     const { id: _id, ...patch } = input;
     [row] = (await db.update(broadcasts).set({ ...patch, status: "draft", scheduledAt: patch.scheduledAt ?? null }).where(eq(broadcasts.id, current.id)).returning()) as [Broadcast];
     await cancelJobs(current.id);
@@ -80,7 +80,7 @@ export async function save(account: Account, domainId: string, input: BroadcastI
 function validateForSending(b: Broadcast): void {
   if (!b.subject.trim()) throw ApiError.badRequest("empty_subject", "subject is required");
   if (!b.html.trim() && !b.templateId) throw ApiError.badRequest("empty_body", "write the email or pick a template");
-  if (!b.topicId) throw ApiError.badRequest("no_topic", "pick the topic this broadcast belongs to");
+  if (!b.topicId) throw ApiError.badRequest("no_topic", "pick the topic this campaign belongs to");
   if (!b.senders.length) throw ApiError.badRequest("no_senders", "pick at least one sender address");
 }
 
@@ -139,6 +139,7 @@ export async function run(broadcastId: string): Promise<void> {
         replyTo: b.replyTo ? [b.replyTo] : sender.replyTo ? [sender.replyTo] : undefined,
         subject: personalise(b.subject || content.subject, contact),
         html: b.preheader ? `<span style="display:none;max-height:0;overflow:hidden">${personaliseHtml(b.preheader, contact, base)}</span>${html}` : html,
+        text: content.text ? withUnsubscribeText(content.text, contact, base) : undefined,
         headers: await marketingHeaders(account, domain, contact),
         tags: { broadcast: b.id },
         source: "broadcast",
@@ -182,7 +183,7 @@ async function cancelJobs(broadcastId: string): Promise<void> {
 
 export async function cancel(accountId: string, id: string): Promise<Broadcast> {
   const b = await getBroadcast(accountId, id);
-  if (b.status !== "scheduled" && b.status !== "sending") throw new ApiError(409, "not_cancelable", `a ${b.status} broadcast cannot be canceled`);
+  if (b.status !== "scheduled" && b.status !== "sending") throw new ApiError(409, "not_cancelable", `a ${b.status} campaign cannot be canceled`);
   await cancelJobs(id);
   const [row] = await db.update(broadcasts).set({ status: "canceled" }).where(eq(broadcasts.id, id)).returning();
   return row!;
@@ -199,7 +200,7 @@ export async function duplicate(accountId: string, id: string): Promise<Broadcas
 
 /** Sends the current content to one address, outside the audience and without the recipient rows. */
 export async function sendTest(account: Account, domainId: string, input: BroadcastInput & { id?: string }, to: string): Promise<Email> {
-  await ext.beforeUse?.(account, "Broadcasts");
+  await ext.beforeUse?.(account, "Campaigns");
   const domain = await getDomain(account.id, domainId);
   const senders = await resolveSenders(account.id, domainId, input.senders ?? []);
   const content = input.templateId ? await renderTemplate(account.id, input.templateId, {}) : { subject: input.subject ?? "", html: input.html ?? "" };

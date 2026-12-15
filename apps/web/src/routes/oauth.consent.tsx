@@ -5,17 +5,18 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { auth, type Me } from "@/lib/api";
-import { http, HttpError } from "@/lib/http";
+import { http, errorMessage } from "@/lib/http";
 import type { KeyAccess } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Field } from "@/components/form";
 import { Mark } from "@/components/shell";
+import { Mascot } from "@/components/mascot";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const ALL = "all";
 const ACCESS: { id: KeyAccess; label: string; hint: string }[] = [
-  { id: "full", label: "Full access", hint: "Send and reply, read mail, manage contacts, sequences and templates." },
+  { id: "full", label: "Full access", hint: "Send and reply, read mail, manage contacts, automations and templates." },
   { id: "send", label: "Send only", hint: "Send email. Nothing can be read." },
   { id: "read", label: "Read only", hint: "Read emails, inbox, contacts and domain status. Nothing can be sent or changed." },
 ];
@@ -58,7 +59,7 @@ function ConsentPage() {
       await flushJourney(800);
       window.location.assign(r.redirectTo);
     } catch (err) {
-      toast.error(err instanceof HttpError ? err.message : "Something went wrong");
+      toast.error(errorMessage(err));
       setBusy(false);
     }
   };
@@ -67,7 +68,7 @@ function ConsentPage() {
     <div className="flex min-h-dvh items-center justify-center bg-canvas px-4">
       <div className="w-full max-w-[420px]">
         <div className="mb-8 flex items-center gap-2.5">
-          <Mark className="h-8 w-8 rounded-lg" />
+          <Mascot size={32} startPose fallback={<Mark className="h-8 w-8 p-[2px]" />} />
           <span className="text-[16px] font-semibold tracking-tight">OpenSES</span>
         </div>
         <div className="frame p-7 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">

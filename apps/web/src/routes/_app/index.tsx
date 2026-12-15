@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { useDomain } from "@/lib/domain";
 import { compact, num, pct, relative } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Page, PageHeader, Section, Stat, Loading } from "@/components/page";
+import { Page, PageHeader, Section, Stat, Loading, EmptyNote } from "@/components/page";
 import { EventIcon, Dot, Pill } from "@/components/status";
 import { Button } from "@/components/ui/button";
 
@@ -29,7 +29,7 @@ function Overview() {
         title={`Good afternoon, ${me.data?.user.name.split(" ")[0] ?? ""}`}
         description={<>Last 7 days on <span className="mono text-foreground">{domain?.name}</span>, compared to the 7 before.</>}
         actions={<>
-          <Button variant="outline" asChild><Link to="/inbox"><Inbox size={14} /> Inbox{s?.unread ? ` · ${s.unread}` : ""}</Link></Button>
+          <Button variant="outline" asChild><Link to="/mailbox"><Inbox size={14} /> Mailbox{s?.unread ? ` · ${s.unread}` : ""}</Link></Button>
           <Button asChild><Link to="/emails" search={{ compose: true }}><Send size={14} /> Send an email</Link></Button>
         </>}
       />
@@ -103,7 +103,7 @@ function Overview() {
                 <span className="shrink-0 text-[12px] text-muted-foreground">{relative(a.at)}</span>
               </li>
             ))}
-            {o && o.activity.length === 0 && <li className="px-5 py-8 text-center text-[13px] text-muted-foreground">Nothing yet on this domain.</li>}
+            {o && o.activity.length === 0 && <li><EmptyNote title="Nothing yet on this domain" hint="Sent emails and their events will show up here." /></li>}
           </ul>
         </Section>
 
@@ -140,7 +140,7 @@ function Checklist({ domainId }: { domainId: string }) {
     { ok: c.apiKey, label: "Create an API key", to: "/api", icon: KeyRound },
     { ok: c.firstEmail, label: "Send the first email", to: "/emails", icon: Mail },
     { ok: c.webhook, label: "Add a webhook", to: "/webhooks", icon: Webhook },
-    ...(me.data?.account.modules.inbox === false ? [] : [{ ok: c.inbox, label: "Create an inbox", to: "/inbox", icon: Inbox }]),
+    ...(me.data?.account.modules.inbox === false ? [] : [{ ok: c.inbox, label: "Create an inbox", to: "/mailbox", icon: Inbox }]),
   ];
   const done = items.filter((i) => i.ok).length;
   if (done === items.length) return null;

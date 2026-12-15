@@ -6,6 +6,7 @@ import type { Account } from "@openses/db";
 import { db } from "@/db";
 import { ApiError } from "@/lib/errors";
 import { notifyAccountEvent } from "./notify";
+import { notPrivateInboxMail } from "./emails";
 
 
 /**
@@ -20,13 +21,14 @@ export async function exportAccount(account: Account) {
     db.query.awsRegions.findMany({ where: eq(awsRegions.accountId, id) }),
     db.query.domains.findMany({ where: eq(domains.accountId, id) }),
     db.query.apiKeys.findMany({ where: eq(apiKeys.accountId, id) }),
-    db.query.emails.findMany({ where: eq(emails.accountId, id) }),
+    db.select().from(emails).where(and(eq(emails.accountId, id), notPrivateInboxMail)),
     db.query.webhooks.findMany({ where: eq(webhooks.accountId, id) }),
     db.query.webhookDeliveries.findMany({ where: eq(webhookDeliveries.accountId, id) }),
     db.query.suppressions.findMany({ where: eq(suppressions.accountId, id) }),
     db.query.inboxes.findMany({ where: eq(inboxes.accountId, id) }),
-    db.query.threads.findMany({ where: eq(threads.accountId, id) }),
-    db.query.messages.findMany({ where: eq(messages.accountId, id) }),
+    // Private inboxes' conversations belong to the people assigned to them and are not exported.
+    db.select().from(threads).where(and(eq(threads.accountId, id), sql`${threads.inboxId} not in (select id from inboxes where private)`)),
+    db.select().from(messages).where(and(eq(messages.accountId, id), sql`${messages.threadId} not in (select t.id from threads t join inboxes i on i.id = t.inbox_id where i.private)`)),
     db.query.topics.findMany({ where: eq(topics.accountId, id) }),
     db.query.contacts.findMany({ where: eq(contacts.accountId, id) }),
     db.query.segments.findMany({ where: eq(segments.accountId, id) }),

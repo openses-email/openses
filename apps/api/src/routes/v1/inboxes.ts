@@ -6,10 +6,12 @@ import { requireApiKey } from "@/auth/middleware";
 import { acrossDomains, mainDomains, scopeOf, type Scope } from "@/auth/scope";
 import { validate } from "@/lib/validate";
 import * as inboxes from "@/services/inboxes";
+import { keyAccess } from "@/auth/inbox-access";
 
-/** Every inbox of the given main domains, with its address and domain name. */
+/** Every inbox of the given main domains the key reaches (private inboxes never), with its address and domain name. */
 export async function inboxesOf(scope: Scope, mains: Domain[]): Promise<{ inbox: Inbox; address: string; domain: string }[]> {
-  const rows = await acrossDomains(mains, (d) => inboxes.listInboxes(scope.account.id, d.id));
+  const access = await keyAccess(scope);
+  const rows = await acrossDomains(mains, (d) => inboxes.listInboxes(scope.account.id, d.id, access));
   return rows.map(({ row, domain }) => ({ inbox: row, address: `${row.localPart}@${domain}`, domain }));
 }
 

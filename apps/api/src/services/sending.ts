@@ -105,6 +105,12 @@ export function withUnsubscribeFooter(html: string, contact: Contact, linkBase?:
   return html.includes("</body>") ? html.replace("</body>", `${footer}</body>`) : html + footer;
 }
 
+/** The same for a plain-text body: adds the unsubscribe line unless the text already carries the link. */
+export function withUnsubscribeText(text: string, contact: Contact, linkBase?: string): string {
+  const url = unsubscribeUrl(contact.id, linkBase);
+  return text.includes(url) ? text : `${text.trimEnd()}\n\nUnsubscribe: ${url}`;
+}
+
 /** List-Unsubscribe headers when both the account and the domain want them. */
 export async function marketingHeaders(account: Account, domain: Domain, contact: Contact): Promise<Record<string, string>> {
   const settings = await getSettings(account.id, domain.aliasOf ?? domain.id);

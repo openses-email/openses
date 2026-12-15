@@ -1,4 +1,4 @@
-import { accounts, and, awsConnections, count, desc, domains, eq, gt, invitations, lt, members, sql, users } from "@openses/db";
+import { accounts, and, awsConnections, count, desc, domains, eq, gt, inboxMembers, invitations, lt, members, sql, users } from "@openses/db";
 import type { Account, Invitation, Member, User } from "@openses/db";
 import { db } from "@/db";
 import { env } from "@/env";
@@ -8,21 +8,25 @@ import { normaliseEmail } from "./login";
 import { ext } from "@/extensions";
 import { hashPassword, randomToken, sha256 } from "@/lib/crypto";
 import { notifyAccountEvent } from "./notify";
+import { assign, assignees } from "./inboxes";
 
 const INVITE_DAYS = 14;
 const RESEND_AFTER_MS = 60_000;
 
-type Role = "admin" | "member";
+export type Role = "admin" | "member" | "mailbox";
+const roleOf = (r: string): Role => (r === "owner" || r === "admin" ? "admin" : r === "mailbox" ? "mailbox" : "member");
 
 /** Members first, then pending invitations (ids starting with `inv_`), as the Members tab lists them. */
 export async function listMembers(accountId: string) {
-  const [rows, pending] = await Promise.all([
+  const [rows, pending, byInbox] = await Promise.all([
     db.select({ m: members, name: users.name, email: users.email }).from(members).innerJoin(users, eq(users.id, members.userId)).where(eq(members.accountId, accountId)),
     db.query.invitations.findMany({ where: and(eq(invitations.accountId, accountId), gt(invitations.expiresAt, new Date())), orderBy: desc(invitations.sentAt) }),
+    assignees(accountId),
   ]);
+  const inboxesOf = (userId: string) => Object.entries(byInbox).filter(([, people]) => people.some((p) => p.userId === userId)).map(([id]) => id);
   return [
-    ...rows.map((r) => ({ id: r.m.userId, name: r.name, email: r.email, role: r.m.role, status: "active" as const, joinedAt: r.m.createdAt.toISOString() })),
-    ...pending.map((i) => ({ id: i.id, name: i.email, email: i.email, role: i.role, status: "invited" as const, joinedAt: i.sentAt.toISOString() })),
+    ...rows.map((r) => ({ id: r.m.userId, name: r.name, email: r.email, role: r.m.role, status: "active" as const, joinedAt: r.m.createdAt.toISOString(), inboxIds: inboxesOf(r.m.userId) })),
+    ...pending.map((i) => ({ id: i.id, name: i.email, email: i.email, role: i.role, status: "invited" as const, joinedAt: i.sentAt.toISOString(), inboxIds: i.inboxIds })),
   ];
 }
 
@@ -58,6 +62,7 @@ export async function remove(accountId: string, id: string): Promise<void> {
   }
   const row = await member(accountId, id);
   if (row.role === "owner") throw new ApiError(409, "owner_role", "the owner cannot be removed");
+  await db.delete(inboxMembers).where(and(eq(inboxMembers.accountId, accountId), eq(inboxMembers.userId, id)));
   await db.delete(members).where(and(eq(members.accountId, accountId), eq(members.userId, id)));
 }
 
@@ -78,7 +83,7 @@ async function isEmptySoloAccount(accountId: string): Promise<boolean> {
  * Creates (or renews) an invitation. The inviter gets a link to pass on, valid for two weeks:
  * whoever opens it chooses a password and joins. An extension may deliver it instead.
  */
-export async function invite(account: Account, inviter: User, rawEmail: string, role: Role): Promise<{ invitation: Invitation; link: string | null }> {
+export async function invite(account: Account, inviter: User, rawEmail: string, role: Role, inboxIds: string[] = []): Promise<{ invitation: Invitation; link: string | null }> {
   const email = normaliseEmail(rawEmail);
 
   const existing = await db.select({ accountId: members.accountId }).from(users).innerJoin(members, eq(members.userId, users.id))
@@ -92,10 +97,10 @@ export async function invite(account: Account, inviter: User, rawEmail: string, 
   const expiresAt = new Date(now.getTime() + INVITE_DAYS * 86_400_000);
   const token = randomToken(32);
   const [row] = await db.insert(invitations)
-    .values({ id: ids.invitation(), accountId: account.id, email, role, invitedBy: inviter.id, tokenHash: sha256(token), sentAt: now, expiresAt })
+    .values({ id: ids.invitation(), accountId: account.id, email, role, inboxIds, invitedBy: inviter.id, tokenHash: sha256(token), sentAt: now, expiresAt })
     .onConflictDoUpdate({
       target: [invitations.accountId, invitations.email],
-      set: { role, invitedBy: inviter.id, tokenHash: sha256(token), sentAt: now, expiresAt },
+      set: { role, inboxIds, invitedBy: inviter.id, tokenHash: sha256(token), sentAt: now, expiresAt },
       setWhere: lt(invitations.sentAt, new Date(now.getTime() - RESEND_AFTER_MS)),
     })
     .returning();
@@ -111,7 +116,7 @@ export async function invite(account: Account, inviter: User, rawEmail: string, 
 /** Renews a pending invitation: a new link (the old one stops working) and two more weeks. */
 export async function resend(account: Account, inviter: User, id: string): Promise<{ link: string | null }> {
   const row = await invitation(account.id, id);
-  return { link: (await invite(account, inviter, row.email, row.role === "admin" ? "admin" : "member")).link };
+  return { link: (await invite(account, inviter, row.email, roleOf(row.role), row.inboxIds)).link };
 }
 
 async function byToken(token: string) {
@@ -126,7 +131,7 @@ export async function invitationByToken(token: string): Promise<{ account: strin
   const inv = await byToken(token);
   const account = inv && (await db.query.accounts.findFirst({ where: eq(accounts.id, inv.accountId), columns: { name: true } }));
   if (!inv || !account) throw gone();
-  return { account: account.name, email: inv.email, role: inv.role === "member" ? "member" : "admin" };
+  return { account: account.name, email: inv.email, role: roleOf(inv.role) };
 }
 
 /** The invited person chooses a name and password and becomes a member. The link works once. */
@@ -145,6 +150,7 @@ export async function joinByToken(token: string, name: string, password: string)
     await tx.insert(members).values({ accountId: inv.accountId, userId: created!.id, role });
     return created!;
   });
+  await assign(inv.accountId, user.id, inv.inboxIds);
   await notifyAccountEvent(inv.accountId, "🤝 Member joined", { Member: user.email, Role: role });
   return user;
 }
@@ -168,12 +174,12 @@ async function openInvitation(user: User) {
 }
 
 /** What the dashboard asks the user about after sign-in: who invited them, to which account, as what. */
-export async function pendingInvitation(user: User): Promise<{ id: string; account: string; invitedBy: string | null; role: "admin" | "member" } | null> {
+export async function pendingInvitation(user: User): Promise<{ id: string; account: string; invitedBy: string | null; role: Role } | null> {
   const open = await openInvitation(user);
   if (!open) return null;
   const [row] = await db.select({ account: accounts.name, inviter: users.email }).from(accounts).leftJoin(users, eq(users.id, open.inv.invitedBy ?? "")).where(eq(accounts.id, open.inv.accountId));
   if (!row) return null;
-  return { id: open.inv.id, account: row.account, invitedBy: row.inviter, role: open.inv.role === "member" ? "member" : "admin" };
+  return { id: open.inv.id, account: row.account, invitedBy: row.inviter, role: roleOf(open.inv.role) };
 }
 
 /** Turns the invitation down: it is removed and the user keeps their own account. */
@@ -196,5 +202,6 @@ export async function acceptInvitation(user: User): Promise<void> {
     await tx.insert(members).values({ accountId: inv.accountId, userId: user.id, role: inv.role === "owner" ? "admin" : inv.role }).onConflictDoNothing();
     await tx.delete(invitations).where(sql`${invitations.email} = ${inv.email}`);
   });
+  await assign(inv.accountId, user.id, inv.inboxIds);
   await notifyAccountEvent(inv.accountId, "🤝 Member joined", { Member: user.email, Role: inv.role === "owner" ? "admin" : inv.role });
 }

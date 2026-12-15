@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RichTextEditor } from "@/components/editor";
 import { EmailPreview } from "@/components/email-preview";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -36,9 +35,9 @@ function TemplateEditor() {
   const navigate = useNavigate();
   const q = useQuery({ queryKey: ["template", id], queryFn: () => api.template(id), enabled: !isNew });
   const [f, setF] = useState({ name: "", subject: "", html: "" });
-  const [mode, setMode] = useState<"visual" | "html">("visual");
+  const [mode, setMode] = useState<"visual" | "preview" | "html">("visual");
   const [loaded, setLoaded] = useState(isNew);
-  useEffect(() => { if (q.data && !loaded) { setF({ name: q.data.name, subject: q.data.subject, html: q.data.html }); setMode(isFullDocument(q.data.html) ? "html" : "visual"); setLoaded(true); } }, [q.data, loaded]);
+  useEffect(() => { if (q.data && !loaded) { setF({ name: q.data.name, subject: q.data.subject, html: q.data.html }); setMode(isFullDocument(q.data.html) ? "preview" : "visual"); setLoaded(true); } }, [q.data, loaded]);
   useEffect(() => { setLoaded(isNew); if (isNew) { setF({ name: "", subject: "", html: "" }); setMode("visual"); } }, [id, isNew]);
   const fullDoc = isFullDocument(f.html);
   const text = useMemo(() => stripHtml(f.html), [f.html]);
@@ -69,7 +68,7 @@ function TemplateEditor() {
       <Button asChild variant="ghost" size="sm" className="-ml-2 mb-4 h-8 text-muted-foreground"><Link to="/templates"><ArrowLeft size={14} /> Templates</Link></Button>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[20px] font-semibold tracking-[-0.02em]">{isNew ? "New template" : <span className="mono">{q.data?.name}</span>}</h1>
+          <h1 className="text-[20px] font-semibold tracking-[-0.02em]">{isNew ? "New template" : q.data?.name}</h1>
           <p className="mt-1 text-[13.5px] text-muted-foreground">{isNew ? "Subject and body. Anything in double braces becomes a variable; the text part is generated." : `Updated ${relative(q.data!.updatedAt)} · ${q.data!.variables.length} variables`}</p>
         </div>
         <div className="flex gap-2">
@@ -86,14 +85,21 @@ function TemplateEditor() {
               <Field label="Name" hint="Used in the API as the template id."><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value.toLowerCase().replace(/\s+/g, "-") })} placeholder="welcome" className="mono h-9" autoFocus={isNew} /></Field>
               <Field label="Subject"><Input value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} placeholder="Welcome to Acme, {{first_name}}" className="h-9" /></Field>
             </div>
+            {/* What the email looks like comes first; the code is one tab over for those who want it. */}
             <Tabs value={mode} onValueChange={(v) => setMode(v as typeof mode)}>
               <TabsList className="h-8">
-                {fullDoc ? (
-                  <Tooltip><TooltipTrigger asChild><span><TabsTrigger value="visual" className="text-[12.5px]" disabled>Visual</TabsTrigger></span></TooltipTrigger><TooltipContent className="text-[11px]">Full HTML documents are edited as code</TooltipContent></Tooltip>
-                ) : <TabsTrigger value="visual" className="text-[12.5px]">Visual</TabsTrigger>}
-                <TabsTrigger value="html" className="text-[12.5px]">HTML</TabsTrigger>
+                {!fullDoc && <TabsTrigger value="visual" className="text-[12.5px]">Edit</TabsTrigger>}
+                <TabsTrigger value="preview" className="text-[12.5px]">Preview</TabsTrigger>
+                <TabsTrigger value="html" className="text-[12.5px]">Code</TabsTrigger>
               </TabsList>
-              <TabsContent value="visual" className="mt-3"><RichTextEditor value={f.html} onChange={(html) => setF({ ...f, html })} minHeight={320} variables={editorVars} placeholder="Hi {{first_name}}, …" /></TabsContent>
+              {!fullDoc && <TabsContent value="visual" className="mt-3"><RichTextEditor value={f.html} onChange={(html) => setF({ ...f, html })} minHeight={320} variables={editorVars} placeholder="Hi {{first_name}}, …" /></TabsContent>}
+              <TabsContent value="preview" className="mt-3">
+                <div className="overflow-hidden rounded-lg border border-border">
+                  <div className="border-b border-border bg-canvas/60 px-4 py-2.5 text-[13px]"><span className="text-muted-foreground">Subject: </span><span className="font-medium">{substitute(f.subject, vars) || "—"}</span></div>
+                  <EmailPreview html={f.html ? substitute(f.html, vars) : ""} />
+                </div>
+                {fullDoc && <p className="mt-2 text-[12px] text-muted-foreground">This template is a full HTML design, so it is changed in Code. The preview fills in the sample values on the right.</p>}
+              </TabsContent>
               <TabsContent value="html" className="mt-3"><Suspense fallback={<div className="h-[480px] rounded-md border border-input" />}><HtmlEditor value={f.html} onChange={(html) => setF((cur) => ({ ...cur, html }))} /></Suspense><p className="mt-2 text-[12px] text-muted-foreground">Paste a full HTML document here for designed emails; the Visual tab stays off for those.</p></TabsContent>
             </Tabs>
             <details className="group rounded-lg border border-border">
@@ -116,10 +122,6 @@ function TemplateEditor() {
               </div>
             )}
           </Section>
-          <Section title="Preview">
-            <div className="border-b border-border px-4 py-2.5 text-[13px]"><span className="text-muted-foreground">Subject: </span><span className="font-medium">{substitute(f.subject, vars) || "—"}</span></div>
-            <EmailPreview html={f.html ? substitute(f.html, vars) : ""} />
-          </Section>
           <Section title="Use it">
             <div className="p-4"><Code>{`POST /v1/emails
 {
@@ -133,7 +135,7 @@ function TemplateEditor() {
       </div>
 
       <Dialog open={test} onOpenChange={setTest}>
-        <DialogContent className="sm:max-w-[420px]">
+        <DialogContent className="sm:max-w-[520px]">
           <DialogHeader><DialogTitle>Send a test</DialogTitle><DialogDescription>Rendered with the sample values, sent through your SES.</DialogDescription></DialogHeader>
           <Field label="From">
             <Select value={from} onValueChange={setFrom}>

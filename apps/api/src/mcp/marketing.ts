@@ -9,20 +9,27 @@ import { clipHtml } from "./emails";
 import { acrossDomains, assertDomain, mainDomain, mainDomains } from "@/auth/scope";
 import { READ, WRITE, tool } from "./tool";
 
+/** The automation an enroll/stop call names: `automation_id`, or `sequence_id` from before the rename. */
+function automationId(a: { automation_id?: string; sequence_id?: string }): string {
+  const id = a.automation_id ?? a.sequence_id;
+  if (!id) throw ApiError.badRequest("validation_error", "automation_id is required");
+  return id;
+}
+
 const domainFilter = z.string().optional().describe("Limit to one domain name; all domains otherwise");
 
 export const marketingTools = [
   tool({
-    name: "sequences_list",
-    title: "List sequences",
-    description: "The account's sequences (emails sent to a contact one after another, on a delay) with their steps and how many contacts are enrolled, active, finished and replied. Includes each sequence's id.",
+    name: "automations_list",
+    title: "List automations",
+    description: "The account's automations (emails sent to a contact one after another, on a delay, started by a trigger) with their steps and how many contacts are enrolled, active, finished and replied. Includes each automation's id.",
     kind: "read",
     access: READ,
     input: z.object({ domain: domainFilter }),
     run: async (ctx, a) => {
       const rows = await acrossDomains(await mainDomains(ctx, a.domain), (d) => sequences.listSequences(ctx.account.id, d.id));
       return {
-        sequences: await Promise.all(rows.map(async ({ row, domain }) => {
+        automations: await Promise.all(rows.map(async ({ row, domain }) => {
           const s = await sequences.serializeSequence(row);
           return {
             id: s.id, domain, name: s.name, status: s.status, enrolled: s.enrolled, active: s.active, completed: s.completed, replied: s.replied,
@@ -33,41 +40,41 @@ export const marketingTools = [
     },
   }),
   tool({
-    name: "sequences_enroll",
-    title: "Enroll a contact in a sequence",
-    description: "Put a contact into an active sequence, by contact id or email (the contact is created if it does not exist). The sequence then emails them on its schedule.",
+    name: "automations_enroll",
+    title: "Enroll a contact in an automation",
+    description: "Put a contact into an active automation, by contact id or email (the contact is created if it does not exist). The automation then emails them on its schedule.",
     kind: "send",
     access: WRITE,
-    input: z.object({ sequence_id: z.string().describe("Sequence id, seq_…"), ...contactRef, name: z.string().optional().describe("Name, when the contact is new") }),
+    input: z.object({ automation_id: z.string().optional().describe("Automation id, seq_…"), sequence_id: z.string().optional().describe("Old name for automation_id"), ...contactRef, name: z.string().optional().describe("Name, when the contact is new") }),
     run: async (ctx, a) => {
-      const seq = await sequences.getSequence(ctx.account.id, a.sequence_id);
-      await assertDomain(ctx, seq.domainId, "sequence");
+      const seq = await sequences.getSequence(ctx.account.id, automationId(a));
+      await assertDomain(ctx, seq.domainId, "automation");
       let contactId = a.contact_id;
       if (!contactId) {
         if (!a.email) throw ApiError.badRequest("validation_error", "contact_id or email is required");
         contactId = (await contacts.upsertContact(ctx.account.id, seq.domainId, { email: a.email, name: a.name, source: "api" }, { updateExisting: false })).contact.id;
       }
       const row = await sequences.enroll(ctx.account.id, seq.id, contactId);
-      return { enrolled: !!row, contact_id: contactId, sequence_id: seq.id, note: row ? undefined : "not enrolled: the contact is already in this sequence or has unsubscribed" };
+      return { enrolled: !!row, contact_id: contactId, automation_id: seq.id, note: row ? undefined : "not enrolled: the contact is already in this automation or has unsubscribed" };
     },
   }),
   tool({
-    name: "sequences_stop",
-    title: "Remove a contact from a sequence",
-    description: "Take a contact out of a sequence so no further steps are sent.",
+    name: "automations_stop",
+    title: "Remove a contact from an automation",
+    description: "Take a contact out of an automation so no further steps are sent.",
     kind: "write",
     destructive: true,
     access: WRITE,
-    input: z.object({ sequence_id: z.string().describe("Sequence id, seq_…"), ...contactRef }),
+    input: z.object({ automation_id: z.string().optional().describe("Automation id, seq_…"), sequence_id: z.string().optional().describe("Old name for automation_id"), ...contactRef }),
     run: async (ctx, a) => {
-      const seq = await sequences.getSequence(ctx.account.id, a.sequence_id);
-      await assertDomain(ctx, seq.domainId, "sequence");
+      const seq = await sequences.getSequence(ctx.account.id, automationId(a));
+      await assertDomain(ctx, seq.domainId, "automation");
       if (!a.contact_id && !a.email) throw ApiError.badRequest("validation_error", "contact_id or email is required");
       const contact = a.contact_id ? await contacts.getContact(ctx.account.id, a.contact_id) : await contacts.findByEmail(seq.domainId, a.email!.trim().toLowerCase());
       const row = contact && (await sequences.activeEnrollment(seq.id, contact.id));
-      if (!row) return { stopped: false, note: "the contact has no active enrollment in this sequence" };
+      if (!row) return { stopped: false, note: "the contact has no active enrollment in this automation" };
       await sequences.exit(row.id, "exited");
-      return { stopped: true, contact_id: row.contactId, sequence_id: seq.id };
+      return { stopped: true, contact_id: row.contactId, automation_id: seq.id };
     },
   }),
   tool({
@@ -123,9 +130,9 @@ export const marketingTools = [
     },
   }),
   tool({
-    name: "broadcasts_list",
-    title: "List broadcasts",
-    description: "The account's broadcasts (one email to a topic or segment), newest first, with status and results: recipients, delivered, opened, clicked, bounced, unsubscribed.",
+    name: "campaigns_list",
+    title: "List campaigns",
+    description: "The account's campaigns (one email to a topic or segment, sent now or scheduled), newest first, with status and results: recipients, delivered, opened, clicked, bounced, unsubscribed.",
     kind: "read",
     access: READ,
     input: z.object({ domain: domainFilter, status: z.enum(["draft", "scheduled", "sending", "sent", "canceled"]).optional() }),
@@ -135,7 +142,7 @@ export const marketingTools = [
         const b = await broadcasts.serializeBroadcast(row);
         return { id: b.id, domain, name: b.name, subject: b.subject, status: b.status, recipients: b.recipients, delivered: b.delivered, opened: b.opened, clicked: b.clicked, bounced: b.bounced, unsubscribed: b.unsubscribed, scheduled_for: b.scheduledFor ?? null, sent_at: b.sentAt ?? null, created_at: b.createdAt };
       }));
-      return { broadcasts: list.sort((x, y) => y.created_at.localeCompare(x.created_at)) };
+      return { campaigns: list.sort((x, y) => y.created_at.localeCompare(x.created_at)) };
     },
   }),
 ];

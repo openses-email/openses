@@ -1,4 +1,4 @@
-// Full-page broadcast editor, used by /broadcasts/new and /broadcasts/$id?edit=true (drafts).
+// Full-page broadcast editor, used by /campaigns/new and /campaigns/$id?edit=true (drafts).
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -52,8 +52,8 @@ export function BroadcastEditor({ domainId, initial, segmentId }: { domainId: st
     mutationFn: (action: "draft" | "schedule" | "send") => api.saveBroadcast(domainId, payload(), action),
     onSuccess: (b, action) => {
       qc.invalidateQueries({ queryKey: ["broadcasts"] }); qc.invalidateQueries({ queryKey: ["broadcast", b.id] });
-      toast.success(action === "draft" ? "Draft saved" : action === "schedule" ? "Broadcast scheduled" : `Sending to ${num(b.recipients)} contacts`);
-      navigate({ to: "/broadcasts/$id", params: { id: b.id }, search: { edit: undefined } });
+      toast.success(action === "draft" ? "Draft saved" : action === "schedule" ? "Campaign scheduled" : `Sending to ${num(b.recipients)} contacts`);
+      navigate({ to: "/campaigns/$id", params: { id: b.id }, search: { edit: undefined } });
     },
   });
   const test = useMutation({ mutationFn: () => api.sendBroadcastTest(initial?.id, testTo), onSuccess: () => toast.success(`Test sent to ${testTo}`) });

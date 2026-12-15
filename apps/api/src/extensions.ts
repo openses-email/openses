@@ -30,7 +30,7 @@ export interface Extension {
   /** Called before every send; throw to refuse it. `source` is api, dashboard, inbox, broadcast or sequence. */
   beforeSend?(account: Account, source: string): Promise<void>;
   /** Called before a broadcast or sequence is created, changed or started; throw to refuse it. */
-  beforeUse?(account: Account | string, feature: "Broadcasts" | "Sequences"): Promise<void>;
+  beforeUse?(account: Account | string, feature: "Campaigns" | "Automations"): Promise<void>;
   /** Whether queued broadcast and sequence sends may go out now; false holds them for an hour. */
   mayRun?(account: Account): boolean | Promise<boolean>;
   /** Extra fields on the account the dashboard receives. */

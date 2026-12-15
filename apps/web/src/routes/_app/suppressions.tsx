@@ -7,7 +7,8 @@ import { api } from "@/lib/api";
 import type { Suppression } from "@/lib/types";
 import { relative, num } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { Page, PageHeader, Loading, Empty } from "@/components/page";
+import { Page, PageHeader, Loading, Empty, CardList, CardRow } from "@/components/page";
+import { DefaultAvatar } from "@/components/avatar";
 import { Pager } from "@/components/pager";
 import { Pill } from "@/components/status";
 import { Field, DialogActions, ConfirmDialog } from "@/components/form";
@@ -67,30 +68,31 @@ function SuppressionsPage() {
         {d && <span className="ml-auto text-[12.5px] text-muted-foreground">{num(d.total)} {d.total === 1 ? "address" : "addresses"}</span>}
       </div>
 
-      <div className="frame overflow-hidden">
+      <div className="frame overflow-hidden has-[>ul]:overflow-visible has-[>ul]:rounded-none has-[>ul]:border-0 has-[>ul]:bg-transparent has-[>ul]:shadow-none">
         {!rows.data?.rows ? <Loading /> : rows.data?.rows.length === 0 ? <Empty icon={<Ban size={16} />} title="Nothing suppressed" description="Bounces and complaints land here automatically." /> : (
-          <table className="w-full text-[13.5px]">
-            <thead><tr className="border-b border-border bg-canvas/60 text-left text-[12px] text-muted-foreground"><th className="px-5 py-2.5 font-medium">Address</th><th className="px-3 py-2.5 font-medium">Reason</th><th className="hidden px-3 py-2.5 font-medium md:table-cell">Detail</th><th className="hidden px-3 py-2.5 font-medium lg:table-cell">Region</th><th className="px-3 py-2.5 text-right font-medium">Added</th><th className="px-5 py-2.5"></th></tr></thead>
-            <tbody className="divide-y divide-border">
-              {rows.data?.rows.map((r) => (
-                <tr key={r.id} className="hover:bg-canvas">
-                  <td className="mono px-5 py-2.5 text-[12.5px]">{r.email}</td>
-                  <td className="px-3 py-2.5"><Pill tone={REASON[r.reason].tone}>{REASON[r.reason].label}</Pill></td>
-                  <td className="hidden px-3 py-2.5 text-[12.5px] text-muted-foreground md:table-cell">{r.detail}{r.emailId && <> · <Link to="/emails/$id" params={{ id: r.emailId }} className="underline">email</Link></>}</td>
-                  <td className="mono hidden px-3 py-2.5 text-[12px] text-muted-foreground lg:table-cell">{r.region}</td>
-                  <td className="px-3 py-2.5 text-right text-muted-foreground">{relative(r.at)}</td>
-                  <td className="px-5 py-2.5 text-right"><Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-rose" onClick={() => setDel(r)}><Trash2 size={13} /></Button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <CardList>
+            {rows.data?.rows.map((r) => (
+              <CardRow
+                key={r.id}
+                leading={<DefaultAvatar seed={r.email.toLowerCase()} className="h-8 w-8 bg-muted" />}
+                title={r.email}
+                badges={<Pill tone={REASON[r.reason].tone}>{REASON[r.reason].label}</Pill>}
+                subtitle={(r.detail || r.emailId) ? <>{r.detail}{r.detail && r.emailId && " · "}{r.emailId && <Link to="/emails/$id" params={{ id: r.emailId }} className="underline" onClick={(e) => e.stopPropagation()}>email</Link>}</> : undefined}
+                stats={[
+                  { label: "Region", value: <span className="mono text-[12px]">{r.region}</span>, tone: "muted" },
+                  { label: "Added", value: relative(r.at), tone: "muted" },
+                ]}
+                trailing={<Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-rose" aria-label={`Remove ${r.email}`} onClick={() => setDel(r)}><Trash2 size={13} /></Button>}
+              />
+            ))}
+          </CardList>
         )}
         {d && <Pager page={d.page} total={d.total} pageSize={d.pageSize} onPage={(page) => navigate({ search: (s) => ({ ...s, page: page > 1 ? page : undefined }) })} />}
       </div>
       <p className="mt-3 text-[12px] text-muted-foreground">Complaints should stay here for good. Remove a bounce only when you know the mailbox exists again. The same list is at <span className="mono">GET /v1/suppressions</span>.</p>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[440px]">
+        <DialogContent className="sm:max-w-[540px]">
           <DialogHeader><DialogTitle>Suppress an address</DialogTitle><DialogDescription>Every send to it is rejected, from any domain, in every region.</DialogDescription></DialogHeader>
           <div className="space-y-3">
             <Field label="Email"><Input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="someone@example.com" className="mono h-9" autoFocus /></Field>

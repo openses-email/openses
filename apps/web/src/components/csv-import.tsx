@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { num } from "@/lib/format";
 import { Field, Chips } from "@/components/form";
+import { CardList, CardRow } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -72,7 +73,7 @@ export function CsvImportDialog({ open, onOpenChange, domainId }: { open: boolea
 
   return (
     <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) reset(); }}>
-      <DialogContent className="sm:max-w-[620px]">
+      <DialogContent className="sm:max-w-[720px]">
         <DialogHeader>
           <DialogTitle>Import contacts</DialogTitle>
           <DialogDescription>A CSV with a header row. One column must be the email address; the rest become fields or properties.</DialogDescription>
@@ -99,10 +100,14 @@ export function CsvImportDialog({ open, onOpenChange, domainId }: { open: boolea
             {rows.length > 0 && (
               <div className="rounded-lg border border-border">
                 <div className="border-b border-border px-3 py-1.5 text-[12px] text-muted-foreground">{num(rows.length)} rows · {headers.length} columns</div>
-                <table className="w-full text-[12px]">
-                  <thead><tr className="text-left text-muted-foreground">{headers.map((h) => <th key={h} className="mono px-3 py-1.5 font-medium">{h}</th>)}</tr></thead>
-                  <tbody className="divide-y divide-border">{rows.slice(0, 3).map((r, i) => <tr key={i}>{headers.map((_, j) => <td key={j} className="max-w-[160px] truncate px-3 py-1.5">{r[j]}</td>)}</tr>)}</tbody>
-                </table>
+                <CardList inset>
+                  {headers.map((h, j) => (
+                    <CardRow key={h} inset className="py-2"
+                      title={<span className="mono text-[12.5px]">{h}</span>}
+                      subtitle={rows.slice(0, 3).map((r) => r[j]).filter(Boolean).join(" · ") || "empty"}
+                    />
+                  ))}
+                </CardList>
               </div>
             )}
             {!rows.length && <button type="button" className="text-[12px] text-muted-foreground underline" onClick={() => setText(sample)}>Use a sample file</button>}
@@ -111,18 +116,21 @@ export function CsvImportDialog({ open, onOpenChange, domainId }: { open: boolea
 
         {step === 1 && (
           <div className="space-y-2">
+            <CardList className="rounded-lg border border-border" inset>
             {headers.map((h, i) => (
-              <div key={h} className="grid grid-cols-[1fr_1fr] items-center gap-3">
-                <div className="min-w-0"><div className="mono truncate text-[12.5px] font-medium">{h}</div><div className="truncate text-[11.5px] text-muted-foreground">e.g. {rows[0]?.[i]}</div></div>
-                <Select value={mapping[i]} onValueChange={(v) => setMap({ ...map, [h]: v })}>
-                  <SelectTrigger className="h-8 text-[12.5px]"><SelectValue /></SelectTrigger>
+              <CardRow key={h} inset className="py-2.5"
+                title={<span className="mono text-[12.5px]">{h}</span>}
+                subtitle={rows[0]?.[i] ? <>e.g. {rows[0][i]}</> : "empty in the first row"}
+                trailing={<Select value={mapping[i]} onValueChange={(v) => setMap({ ...map, [h]: v })}>
+                  <SelectTrigger className="h-8 w-[200px] text-[12.5px]"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {TARGETS.map((t) => <SelectItem key={t} value={t}>{t === "skip" ? "Skip this column" : t[0].toUpperCase() + t.slice(1)}</SelectItem>)}
                     <SelectItem value={`property:${h.trim()}`}>Property “{h.trim()}”</SelectItem>
                   </SelectContent>
-                </Select>
-              </div>
+                </Select>}
+              />
             ))}
+            </CardList>
             {emailIdx < 0 && <p className="text-[12.5px] text-rose">Map one column to Email to continue.</p>}
           </div>
         )}

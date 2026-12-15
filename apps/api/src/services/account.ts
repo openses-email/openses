@@ -80,5 +80,5 @@ export async function serializeAccount(account: Account) {
 }
 
 export function serializeUser(user: User) {
-  return { id: user.id, name: user.name, email: user.email, createdAt: user.createdAt.toISOString() };
+  return { id: user.id, name: user.name, email: user.email, avatarUrl: user.avatarUrl ?? null, createdAt: user.createdAt.toISOString() };
 }

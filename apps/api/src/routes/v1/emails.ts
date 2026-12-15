@@ -7,6 +7,8 @@ import { assertDomain, assertSendFrom, domainIds, scopeOf } from "@/auth/scope";
 import { validate } from "@/lib/validate";
 import { splitAddresses } from "@/lib/addresses";
 import * as emails from "@/services/emails";
+import { assertMaySendFrom } from "@/services/inboxes";
+import { keyAccess } from "@/auth/inbox-access";
 
 const addressList = z.union([z.string(), z.array(z.string())]).optional();
 
@@ -50,6 +52,7 @@ async function handleSend(c: Context<AppEnv>) {
   const body = sendBody.parse(await c.req.json());
   const scope = scopeOf(c);
   await assertSendFrom(scope, body.from);
+  await assertMaySendFrom(scope.account.id, body.from, await keyAccess(scope));
   const row = await emails.send(c.get("account"), {
     from: body.from,
     to: splitAddresses(body.to),

@@ -41,4 +41,5 @@ export const ids = {
   enrollment: () => id("en"),
   apiError: () => id("ae"),
   audit: () => id("au"),
+  senderRule: () => id("sr"),
 };

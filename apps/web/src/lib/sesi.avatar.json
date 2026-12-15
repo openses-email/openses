@@ -1,0 +1,17 @@
+{
+  "name": "Sesi",
+  "body": {
+    "primary": { "type": "cube", "width": 220, "height": 210, "depth": 190, "roundness": 0.72 },
+    "nodes": [
+      {
+        "color": "#10b981",
+        "followsHead": true,
+        "surface": { "type": "sphere", "width": 78, "height": 78, "depth": 40, "roundness": 1 },
+        "position": [92, -88, -12],
+        "rotation": [0, 0, 0]
+      }
+    ]
+  },
+  "colors": { "body": "#4361ee", "eyes": "#ffffff" },
+  "face": { "eyes": { "width": 1, "height": 1, "gap": 1, "shiftY": -0.04 }, "perspective": 0.6 }
+}

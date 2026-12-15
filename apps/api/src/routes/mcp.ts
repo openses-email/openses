@@ -23,6 +23,9 @@ import { TOOLS, annotationsOf, type Ctx } from "@/mcp";
 
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const SERVER = { name: "openses", title: "OpenSES", version: "0.2.0" };
+/** Tool names from before Sequences became Automations and Broadcasts became Campaigns; calls by them still work. */
+const RENAMED: Record<string, string> = { sequences_list: "automations_list", sequences_enroll: "automations_enroll", sequences_stop: "automations_stop", broadcasts_list: "campaigns_list" };
+
 const INSTRUCTIONS = [
   "OpenSES sends and receives email through the account's own Amazon SES.",
   "Tools that read (search, list) cover every domain of the account unless `domain` names one. Tools that create something need `domain` when the key reaches more than one; domains_status lists them.",
@@ -53,7 +56,7 @@ function describeError(err: unknown): string {
 
 async function callTool(ctx: Ctx, params: RpcRequest["params"]) {
   const name = String(params?.name ?? "");
-  const found = TOOLS.find((t) => t.name === name);
+  const found = TOOLS.find((t) => t.name === (RENAMED[name] ?? name));
   try {
     if (!found) throw ApiError.badRequest("unknown_tool", `unknown tool ${name}`);
     if (!found.access.includes(ctx.apiKey.access)) throw ApiError.forbidden(`this API key has ${ctx.apiKey.access} access; ${name} needs ${found.access.join(" or ")}`);

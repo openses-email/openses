@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { splitAddresses } from "@/lib/addresses";
 import * as emails from "@/services/emails";
+import { assertMaySendFrom } from "@/services/inboxes";
+import { keyAccess } from "@/auth/inbox-access";
 import * as suppressions from "@/services/suppressions";
 import { assertAccountWide, assertDomain, assertSendFrom, domainIds } from "@/auth/scope";
 import { READ, WRITE, tool } from "./tool";
@@ -54,6 +56,7 @@ export const emailTools = [
     }),
     run: async (ctx, a) => {
       await assertSendFrom(ctx, a.from);
+      await assertMaySendFrom(ctx.account.id, a.from, await keyAccess(ctx));
       const row = await emails.send(ctx.account, {
         from: a.from, to: splitAddresses(a.to), cc: splitAddresses(a.cc), bcc: splitAddresses(a.bcc), replyTo: splitAddresses(a.reply_to),
         subject: a.subject ?? "", html: a.html, text: a.text, templateId: a.template, variables: a.variables,

@@ -53,7 +53,29 @@ export function Dot({ ok, className }: { ok: boolean | "pending"; className?: st
 
 export function Pill({ children, tone = "neutral", className }: { children: React.ReactNode; tone?: "neutral" | "brand" | "amber" | "rose" | "blue" | "violet"; className?: string }) {
   const cls = { neutral: "bg-muted text-foreground/70", brand: "bg-brand-soft text-brand", amber: "bg-amber-soft text-amber", rose: "bg-rose-soft text-rose", blue: "bg-blue-soft text-blue", violet: "bg-violet-soft text-violet" }[tone];
-  return <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium", cls, className)}>{children}</span>;
+  return <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium first-letter:uppercase", cls, className)}>{children}</span>;
 }
 
 export { CheckCheck, Clock, XCircle, Mail };
+
+/** Soft colours for tags: each tag name always gets the same one. */
+const TAG_TONES = [
+  "bg-sky-50 text-sky-700 ring-sky-600/15",
+  "bg-violet-50 text-violet-700 ring-violet-600/15",
+  "bg-emerald-50 text-emerald-700 ring-emerald-600/15",
+  "bg-amber-50 text-amber-700 ring-amber-600/20",
+  "bg-rose-50 text-rose-700 ring-rose-600/15",
+  "bg-indigo-50 text-indigo-700 ring-indigo-600/15",
+  "bg-teal-50 text-teal-700 ring-teal-600/15",
+];
+
+/** An email's tag: a small coloured chip with a # mark, the colour fixed per tag name. */
+export function TagChip({ tag, className }: { tag: string; className?: string }) {
+  let h = 0;
+  for (const c of tag) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return (
+    <span title={tag} className={cn("inline-flex max-w-full items-center gap-0.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium ring-1 ring-inset", TAG_TONES[h % TAG_TONES.length], className)}>
+      <span aria-hidden className="mr-0.5 opacity-50">#</span><span className="truncate">{tag}</span>
+    </span>
+  );
+}

@@ -1,6 +1,7 @@
 // AI writing: the settings section (provider, key, model) and the composer button that drafts
 // and rewrites. The account brings its own provider key; OpenSES only passes the text along.
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import type { Editor } from "@tiptap/react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, Loader2, RefreshCw, Sparkles } from "lucide-react";
@@ -16,6 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TriageSettingsSection } from "@/components/triage";
 
 const PROVIDERS: Record<AiProvider, { name: string; keysUrl: string; placeholder: string }> = {
   anthropic: { name: "Anthropic (Claude)", keysUrl: "https://console.anthropic.com/settings/keys", placeholder: "sk-ant-…" },
@@ -46,12 +48,12 @@ export function AiSettingsSection() {
   });
   const save = useMutation({
     mutationFn: () => api.saveAiSettings({ provider: f.provider, model: f.model, apiKey: f.apiKey.trim(), enabled: f.enabled }),
-    onSuccess: (s) => { qc.setQueryData(["ai"], s); setForm(null); toast.success(s.enabled ? "AI writing is on" : "Saved"); },
+    onSuccess: (s) => { qc.setQueryData(["ai"], s); qc.invalidateQueries({ queryKey: ["triage"] }); setForm(null); toast.success(s.enabled ? "AI writing is on" : "Saved"); },
     onError: (e: Error) => toast.error(e.message),
   });
   const remove = useMutation({
     mutationFn: api.removeAiSettings,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["ai"] }); setForm(null); setModels(null); setRemoving(false); toast.success("AI writing removed and the key deleted"); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["ai"] }); qc.invalidateQueries({ queryKey: ["triage"] }); setForm(null); setModels(null); setRemoving(false); toast.success("AI writing removed and the key deleted"); },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -100,6 +102,7 @@ export function AiSettingsSection() {
           </>
         )}
       </Section>
+      <TriageSettingsSection />
       <ConfirmDialog open={removing} onOpenChange={setRemoving} title="Remove AI writing?" description="Deletes the saved provider key and hides AI from the inbox. Nothing else changes." label="Remove" onConfirm={() => remove.mutate()} busy={remove.isPending} />
     </div>
   );
@@ -112,34 +115,50 @@ const QUICK = ["Shorter", "More formal", "Friendlier", "Fix spelling and grammar
 
 /**
  * The composer's AI button. With a `threadId` it writes a reply from the conversation; otherwise a
- * new email from `inboxId` and a hint. Whatever is already written can be rewritten.
+ * new email from `inboxId` and a hint. Whatever is already written opens in the box ready to be
+ * rewritten; with text selected in the editor, only the selection is shown and replaced.
  */
-export function AiWriter({ html, onHtml, onSubject, threadId, inboxId, to, subject }: { html: string; onHtml: (html: string) => void; onSubject?: (subject: string) => void; threadId?: string; inboxId?: string; to?: string; subject?: string }) {
+export function AiWriter({ html, onHtml, onSubject, threadId, inboxId, to, subject, editor }: { html: string; onHtml: (html: string) => void; onSubject?: (subject: string) => void; threadId?: string; inboxId?: string; to?: string; subject?: string; editor?: Editor | null }) {
   const ai = useQuery({ queryKey: ["ai"], queryFn: api.aiSettings, staleTime: 60_000 });
   const [open, setOpen] = useState(false);
   const [hint, setHint] = useState("");
-  const text = stripHtml(html);
+  // What the rewrite works on: the draft, or the part of it that was selected when the box opened.
+  const [source, setSource] = useState("");
+  const [range, setRange] = useState<{ from: number; to: number } | null>(null);
   const isReply = !!threadId;
-  useEffect(() => { if (!open) setHint(""); }, [open]);
 
-  const apply = (next: { text: string; subject?: string }, done: string) => {
-    const before = html;
-    onHtml(toHtml(next.text));
-    if (next.subject) onSubject?.(next.subject);
+  const show = () => {
+    const sel = editor && !editor.state.selection.empty ? { from: editor.state.selection.from, to: editor.state.selection.to } : null;
+    const picked = sel && editor ? editor.state.doc.textBetween(sel.from, sel.to, "\n\n").trim() : "";
+    setRange(picked ? sel : null);
+    setSource(picked || stripHtml(html));
+    setHint("");
+    setOpen(true);
+  };
+  const finish = (before: string, done: string) => {
     setOpen(false);
     toast.success(done, { action: before ? { label: "Undo", onClick: () => onHtml(before) } : undefined });
   };
   const draft = useMutation({
     mutationFn: () => api.aiDraft({ threadId, inboxId, to, subject, hint: hint.trim() || undefined }),
-    onSuccess: (r) => apply(r, "Draft ready. Read it before you send."),
+    onSuccess: (r) => { const before = html; onHtml(toHtml(r.text)); if (r.subject) onSubject?.(r.subject); finish(before, "Draft ready. Read it before you send."); },
     onError: (e: Error) => toast.error(e.message),
   });
   const rewrite = useMutation({
-    mutationFn: (instruction: string) => api.aiRewrite({ text, instruction: instruction.trim() || undefined, threadId, inboxId }),
-    onSuccess: (r) => apply(r, "Rewritten. Read it before you send."),
+    mutationFn: (instruction: string) => api.aiRewrite({ text: source.trim(), instruction: instruction.trim() || undefined, threadId, inboxId }),
+    onSuccess: (r) => {
+      const before = html;
+      const size = editor?.state.doc.content.size ?? 0;
+      if (range && editor && range.to <= size) {
+        // One paragraph goes in as text so it stays inside the sentence it replaces.
+        editor.chain().focus().insertContentAt(range, /\n/.test(r.text.trim()) ? toHtml(r.text) : { type: "text", text: r.text.trim() }).run();
+      } else onHtml(toHtml(r.text));
+      finish(before, range ? "Selection rewritten. Read it before you send." : "Rewritten. Read it before you send.");
+    },
     onError: (e: Error) => toast.error(e.message),
   });
   const busy = draft.isPending || rewrite.isPending;
+  const hasText = !!source.trim();
 
   if (!ai.data) return null;
   if (!ai.data.enabled) {
@@ -147,24 +166,31 @@ export function AiWriter({ html, onHtml, onSubject, threadId, inboxId, to, subje
   }
   return (
     <>
-      <Button type="button" variant="ghost" size="sm" className="h-8 shrink-0 px-2 text-muted-foreground" title="Draft or rewrite with AI" onClick={() => setOpen(true)}><Sparkles size={13} /> AI</Button>
+      {/* mousedown is held back so the click does not clear the selection in the editor */}
+      <Button type="button" variant="ghost" size="sm" className="h-8 shrink-0 px-2 text-muted-foreground" title="Draft or rewrite with AI" onMouseDown={(e) => e.preventDefault()} onClick={show}><Sparkles size={13} /> AI</Button>
       <Dialog open={open} onOpenChange={(v) => !busy && setOpen(v)}>
-        <DialogContent className="gap-3 sm:max-w-[480px]">
+        <DialogContent className="gap-3 sm:max-w-[640px]">
           <DialogHeader>
             <DialogTitle>Write with AI</DialogTitle>
             <DialogDescription>Sent to {providerName(ai.data.provider)} (<span className="mono">{ai.data.model}</span>) on your account's key.{isReply ? " The conversation is included so the reply fits." : ""}</DialogDescription>
           </DialogHeader>
-          <Textarea value={hint} onChange={(e) => setHint(e.target.value)} rows={3} autoFocus disabled={busy} maxLength={2000}
-            placeholder={isReply ? (text ? "What should it say, or how should your text change? (optional)" : "What should the reply say? Leave empty to answer the last message.") : text ? "What is the email about, or how should your text change?" : "What is this email about?"} />
-          {!!text && (
+          {(hasText || !!range) && (
+            <div className="space-y-1.5">
+              <div className="text-[12px] font-medium text-muted-foreground">{range ? "Selected text. Only this part is replaced." : "Your draft"}</div>
+              <Textarea value={source} onChange={(e) => setSource(e.target.value)} rows={6} disabled={busy} maxLength={20000} className="max-h-[40vh] text-[13px]" />
+            </div>
+          )}
+          <Textarea value={hint} onChange={(e) => setHint(e.target.value)} rows={hasText ? 2 : 3} autoFocus disabled={busy} maxLength={2000}
+            placeholder={hasText ? "How should it change? (optional)" : isReply ? "What should the reply say? Leave empty to answer the last message." : "What is this email about?"} />
+          {hasText && (
             <div className="flex flex-wrap gap-1.5">
               {QUICK.map((q) => <button key={q} type="button" disabled={busy} onClick={() => rewrite.mutate(q)} className="rounded-full border border-border px-2.5 py-1 text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground disabled:opacity-50">{q}</button>)}
             </div>
           )}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {busy && <span className="mr-auto inline-flex items-center gap-1.5 text-[12px] text-muted-foreground"><Loader2 size={12} className="animate-spin" /> Writing…</span>}
-            {!!text && <Button variant="outline" size="sm" onClick={() => rewrite.mutate(hint)} disabled={busy}>Rewrite my text</Button>}
-            <Button size="sm" onClick={() => draft.mutate()} disabled={busy || (!isReply && (!hint.trim() || !inboxId))}><Sparkles size={13} /> {isReply ? "Draft reply" : "Draft email"}</Button>
+            {!range && <Button variant={hasText ? "outline" : "default"} size="sm" onClick={() => draft.mutate()} disabled={busy || (!isReply && (!hint.trim() || !inboxId))} title={hasText ? "Writes a new email from your note and replaces the draft" : undefined}><Sparkles size={13} /> {hasText ? "Start over" : isReply ? "Draft reply" : "Draft email"}</Button>}
+            {hasText && <Button size="sm" onClick={() => rewrite.mutate(hint)} disabled={busy}><Sparkles size={13} /> {range ? "Rewrite selection" : "Rewrite"}</Button>}
           </div>
         </DialogContent>
       </Dialog>

@@ -23,7 +23,7 @@ by hand, deploy from CI, or understand what a value does.
 | `OPENSES_DATABASE` | `url` | `rds` creates a PostgreSQL in your account; `url` uses the `DatabaseUrl` secret. |
 | `OPENSES_DATABASE_SIZE` | `db.t4g.micro` | Instance class of the created database. |
 | `OPENSES_MIGRATE` | on | `off` stops the deploy from creating and updating tables; you then run `pnpm db:migrate` yourself. |
-| `GTAG_ID` | none | A Google tag id for analytics on your own instance. Off unless set. |
+| `GTAG_ID` | none | A Google tag id (`G-…`) for analytics on your own instance, or a Tag Manager container id (`GTM-…`), which receives each page as an `openses_page` event with `page_path`, `page_location` and `page_title`. Off unless set. |
 | `OPENSES_URL` | written by deploy | The address of the last deploy, used by `pnpm selfhost doctor`. |
 
 ## Secrets

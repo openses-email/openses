@@ -2,6 +2,8 @@
 // local API; in production VITE_API_URL points at the API host and cookies are shared on the
 // parent domain.
 
+import { demoRead, isDemo, passesThrough } from "@/lib/demo";
+
 const BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") ?? "";
 /** Origin of the API, for links the browser follows directly (OAuth redirects). Empty in development, where Vite proxies. */
 export const API_BASE = BASE;
@@ -37,6 +39,12 @@ export class HttpError extends Error {
 type Query = Record<string, string | number | boolean | undefined | null>;
 
 async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+  // Demo mode answers reads with sample data and turns writes into an invitation to go live.
+  if (isDemo() && !passesThrough(method, path)) {
+    if (method === "GET") return demoRead(path, (query ?? {}) as Record<string, unknown>) as T;
+    window.dispatchEvent(new CustomEvent("openses:demo"));
+    throw new HttpError(409, "demo", "This is the demo. Connect Amazon SES to do this for real.");
+  }
   const url = new URL(`${BASE}/api/app${path}`, window.location.origin);
   for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
   const res = await fetch(url, {
@@ -65,3 +73,14 @@ export const http = {
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
   delete: <T = void>(path: string, query?: Query, body?: unknown) => request<T>("DELETE", path, body, query),
 };
+
+/** Words for a toast when something fails: the API's own message, or a plain sentence that says what to do. */
+export function errorMessage(err: unknown): string {
+  if (err instanceof HttpError) {
+    if (err.status === 429) return "Too many tries in a row. Wait a minute, then try again.";
+    if (err.status >= 500 && (!err.message || err.message === "Internal Server Error")) return "OpenSES had a problem on its side. Try again in a moment.";
+    return err.message || "That didn't work. Try again.";
+  }
+  if (err instanceof TypeError) return "Couldn't reach OpenSES. Check your connection and try again.";
+  return "That didn't work. Try again, and if it keeps happening, reload the page.";
+}

@@ -4,6 +4,7 @@ import { ApiError } from "@/lib/errors";
 import { principalFromSession } from "./session";
 import { ACCESS, principalFromApiKey } from "./api-key";
 import { assertAccountWide, scopeOf } from "./scope";
+import { isMailboxUser } from "./inbox-access";
 
 /** Dashboard routes: a valid session cookie. */
 export const requireSession = createMiddleware<AppEnv>(async (c, next) => {
@@ -35,3 +36,27 @@ export function requireAccountWide(what: string) {
     await next();
   });
 }
+
+/**
+ * What a mailbox user may call in the dashboard API: their inboxes, the threads in them, AI help
+ * with writing, and their own invitation. Everything else (emails, templates, contacts,
+ * broadcasts, sequences, domains, API keys, settings, triage, billing) answers 403.
+ */
+const MAILBOX_ROUTES: [method: string, path: RegExp][] = [
+  ["GET", /^\/inboxes\/?$/],
+  ["GET", /^\/inboxes\/[^/]+$/],
+  ["*", /^\/threads(\/.*)?$/],
+  ["GET", /^\/ai\/?$/],
+  ["POST", /^\/ai\/(draft|rewrite)$/],
+  ["*", /^\/members\/invitation(\/(accept|decline))?$/],
+  ["*", /^\/push\/devices(\/[^/]+)?$/],
+];
+
+export const mailboxGate = createMiddleware<AppEnv>(async (c, next) => {
+  if (isMailboxUser(c.get("principal"))) {
+    const path = c.req.path.replace(/^\/api\/app/, "");
+    const ok = MAILBOX_ROUTES.some(([method, re]) => (method === "*" || method === c.req.method) && re.test(path));
+    if (!ok) throw new ApiError(403, "mailbox_only", "this login has access to its own inboxes only");
+  }
+  await next();
+});

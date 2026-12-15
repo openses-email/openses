@@ -1,13 +1,14 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Loader2, Download, Trash2, ShieldCheck, RefreshCw, AlertTriangle, MoreHorizontal } from "lucide-react";
+import { Loader2, Download, Trash2, ShieldCheck, RefreshCw, AlertTriangle, MoreHorizontal, Lock } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, type GivenRole } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type { Region } from "@/lib/types";
 import { ext } from "@/lib/extensions";
 import { num, dateOnly, initials, relative } from "@/lib/format";
-import { Page, PageHeader, Section, Kv, Loading } from "@/components/page";
+import { Page, PageHeader, Section, Kv, Loading, CardList, CardRow } from "@/components/page";
 import { Field, ConfirmDialog } from "@/components/form";
 import { AiSettingsSection } from "@/components/ai";
 import { Pill, Dot } from "@/components/status";
@@ -17,6 +18,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { errorMessage } from "@/lib/http";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 const TABS: [string, string][] = [["general", "General"], ["aws", "AWS"], ["members", "Members"], ["ai", "AI"], ...(ext.settingsTabs ?? []).map((t): [string, string] => [t.id, t.label]), ["audit", "Audit log"]];
@@ -73,12 +75,12 @@ function General() {
         </div>
         <div className="flex justify-end border-t border-border px-5 py-3"><Button size="sm" onClick={() => save.mutate()} disabled={!form || save.isPending}>{save.isPending && <Loader2 size={13} className="animate-spin" />} Save</Button></div>
       </Section>
-      <Section title="Modules" description="Turn on only what you use. Off hides the pages; data is kept.">
+      <Section title="Features" description="Everything is on. Turn off what you don't use: off hides the pages, and data is kept.">
         <div className="flex items-center justify-between gap-4 border-b border-border px-5 py-3.5"><div><div className="text-[13.5px] font-medium">Transactional email</div><div className="text-[12.5px] text-muted-foreground">API, templates, webhooks, event log. Always on.</div></div><Switch checked disabled /></div>
         {([
           ["inbox", "Inbox", "Receive mail on your domains and reply from the dashboard or the API."],
-          ["marketing", "Contacts and broadcasts", "Contacts, segments, topics, one-off sends and the unsubscribe page."],
-          ["sequences", "Sequences", "Multi-step drip emails with sender rotation and sending speed."],
+          ["marketing", "Contacts and campaigns", "Contacts, segments, topics, one-off sends and the unsubscribe page."],
+          ["sequences", "Automations", "Several emails per person over days, with sender rotation and sending speed."],
         ] as const).map(([k, t, d]) => (
           <div key={k} className="flex items-center justify-between gap-4 border-b border-border px-5 py-3.5 last:border-0"><div><div className="text-[13.5px] font-medium">{t}</div><div className="text-[12.5px] text-muted-foreground">{d}</div></div><Switch checked={acc.modules[k]} onCheckedChange={(v) => modules.mutate({ [k]: v })} /></div>
         ))}
@@ -114,12 +116,12 @@ function General() {
           </form>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-          <div className="text-[13px] text-muted-foreground"><span className="font-medium text-foreground">Delete the account.</span> Removes every domain, contact, sequence and member from OpenSES within seconds. Nothing in AWS is changed.</div>
+          <div className="text-[13px] text-muted-foreground"><span className="font-medium text-foreground">Delete the account.</span> Removes every domain, contact, automation and member from OpenSES within seconds. Nothing in AWS is changed.</div>
           <Button variant="outline" size="sm" className="text-rose hover:text-rose" onClick={() => setDel(true)}><Trash2 size={13} /> Delete account</Button>
         </div>
       </Section>
       {ext.SettingsGeneral && <ext.SettingsGeneral />}
-      <ConfirmDialog open={del} onOpenChange={setDel} title="Delete this account?" description="Removes every domain, contact, sequence and member from OpenSES. Nothing in AWS is changed. This cannot be undone." confirmWord={acc.name} label="Delete account" onConfirm={() => remove.mutate()} busy={remove.isPending} />
+      <ConfirmDialog open={del} onOpenChange={setDel} title="Delete this account?" description="Removes every domain, contact, automation and member from OpenSES. Nothing in AWS is changed. This cannot be undone." confirmWord={acc.name} label="Delete account" onConfirm={() => remove.mutate()} busy={remove.isPending} />
     </div>
   );
 }
@@ -131,7 +133,7 @@ function Aws() {
   const [reconnect, setReconnect] = useState(false);
   const [busyRegion, setBusyRegion] = useState<string | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["connection"] });
-  const fail = (err: unknown) => toast.error(err instanceof Error ? err.message : "Something went wrong");
+  const fail = (err: unknown) => toast.error(errorMessage(err));
   const test = useMutation({ mutationFn: api.testConnection, onSuccess: (r) => { toast.success(`Credentials work. AWS account ${r.awsAccountId}.`); refresh(); }, onError: fail });
   const toggle = async (r: Region) => {
     setBusyRegion(r.id);
@@ -155,7 +157,7 @@ function Aws() {
   return (
     <div className="space-y-4">
       <Section title="Connection" actions={<div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => test.mutate()} disabled={!c || test.isPending}><RefreshCw size={13} className={test.isPending ? "animate-spin" : ""} /> Test</Button><Button variant="outline" size="sm" onClick={() => setReconnect(true)}>{c ? "Reconnect" : "Connect"}</Button></div>}>
-        {!c ? <div className="px-5 py-6 text-[13px] text-muted-foreground">No AWS account connected yet. <Link to="/setup" className="underline">Run setup</Link> to connect one.</div> : (
+        {!c ? <div className="px-5 py-6 text-[13px] text-muted-foreground">No AWS account connected yet. <Link to="/go-live" className="underline">Run setup</Link> to connect one.</div> : (
           <>
             <div className="grid gap-x-8 px-5 sm:grid-cols-2">
               <div className="divide-y divide-border">
@@ -210,7 +212,7 @@ function Aws() {
         )}
         {c && (
           <details className="border-t border-border px-5 py-3 text-[12.5px]">
-            <summary className="cursor-pointer text-muted-foreground">Enable another region</summary>
+            <summary className="fold w-fit cursor-pointer text-muted-foreground">Enable another region</summary>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {others.map((r) => <Button key={r.id} size="sm" variant="outline" className="h-7 text-[12px]" disabled={!!busyRegion} onClick={() => toggle(r)}>{busyRegion === r.id ? <Loader2 size={12} className="animate-spin" /> : null} {r.id}</Button>)}
             </div>
@@ -230,7 +232,7 @@ function Aws() {
           </ul>
         </Section>
       </div>
-      <ConfirmDialog open={reconnect} onOpenChange={setReconnect} title={c ? "Reconnect AWS?" : "Connect AWS"} description="Opens the setup flow. The current connection keeps working until the new one is verified." label="Continue" onConfirm={() => { setReconnect(false); window.location.href = "/setup"; }} />
+      <ConfirmDialog open={reconnect} onOpenChange={setReconnect} title={c ? "Reconnect AWS?" : "Connect AWS"} description="Opens the setup flow. The current connection keeps working until the new one is verified." label="Continue" onConfirm={() => { setReconnect(false); window.location.href = "/go-live"; }} />
     </div>
   );
 }
@@ -239,12 +241,16 @@ function Members() {
   const qc = useQueryClient();
   const members = useQuery({ queryKey: ["members"], queryFn: api.members });
   const [invite, setInvite] = useState("");
-  const [role, setRole] = useState<"admin" | "member">("member");
+  const [role, setRole] = useState<GivenRole>("member");
+  const [inboxIds, setInboxIds] = useState<string[]>([]);
+  // Every inbox of the account (owners and admins get private ones too), for mailbox invitations.
+  const allInboxes = useQuery({ queryKey: ["inboxes", "all"], queryFn: () => api.inboxes() });
+  const addressOf = (id: string) => allInboxes.data?.find((i) => i.id === id)?.address;
   const [remove, setRemove] = useState<string | null>(null);
   const [link, setLink] = useState<{ email: string; url: string } | null>(null);
   const shown = (email: string, url: string | null) => { setLink(url ? { email, url } : null); toast.success(url ? `Invitation link for ${email} is ready below` : `Invitation sent to ${email}`); };
-  const inv = useMutation({ mutationFn: () => api.invite(invite, role), onSuccess: (r) => { shown(invite, r.link); setInvite(""); qc.invalidateQueries({ queryKey: ["members"] }); }, onError: (e: Error) => toast.error(e.message) });
-  const setRoleM = useMutation({ mutationFn: (v: { id: string; role: "admin" | "member" }) => api.setMemberRole(v.id, v.role), onSuccess: () => qc.invalidateQueries({ queryKey: ["members"] }) });
+  const inv = useMutation({ mutationFn: () => api.invite(invite, role, inboxIds), onSuccess: (r) => { shown(invite, r.link); setInvite(""); setInboxIds([]); qc.invalidateQueries({ queryKey: ["members"] }); }, onError: (e: Error) => toast.error(e.message) });
+  const setRoleM = useMutation({ mutationFn: (v: { id: string; role: GivenRole }) => api.setMemberRole(v.id, v.role), onSuccess: () => qc.invalidateQueries({ queryKey: ["members"] }) });
   const rm = useMutation({ mutationFn: (id: string) => api.removeMember(id), onSuccess: () => { qc.invalidateQueries({ queryKey: ["members"] }); setRemove(null); toast.success(remove?.startsWith("inv_") ? "Invitation withdrawn" : "Member removed"); } });
   const resend = useMutation({ mutationFn: (m: { id: string; email: string }) => api.resendInvite(m.id).then((r) => ({ ...r, email: m.email })), onSuccess: (r) => { shown(r.email, r.link); qc.invalidateQueries({ queryKey: ["members"] }); }, onError: (e: Error) => toast.error(e.message) });
   const active = members.data?.filter((m) => m.status === "active").length ?? 0;
@@ -256,10 +262,13 @@ function Members() {
           {members.data?.map((m) => (
             <li key={m.id} className="flex items-center gap-3 px-5 py-3">
               <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-muted text-[11px] font-semibold">{initials(m.name)}</span>
-              <span className="min-w-0 flex-1"><span className="block text-[13.5px] font-medium">{m.name}</span><span className="block text-[12px] text-muted-foreground">{m.email}</span></span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13.5px] font-medium">{m.name}</span><span className="block text-[12px] text-muted-foreground">{m.email}</span>
+                {(m.inboxIds?.length ?? 0) > 0 && <span className="mt-1 flex flex-wrap gap-1">{m.inboxIds.map((id) => addressOf(id) && <span key={id} className="mono inline-flex items-center gap-1 rounded bg-muted px-1.5 py-px text-[11px]"><Lock size={9} />{addressOf(id)}</span>)}</span>}
+              </span>
               {m.status === "invited" && <Pill tone="amber">invited</Pill>}
               {m.role === "owner" ? <span className="w-24 text-right text-[12.5px] text-muted-foreground">Owner</span> : (
-                <Select value={m.role} onValueChange={(v) => setRoleM.mutate({ id: m.id, role: v as "admin" | "member" })}><SelectTrigger className="h-7 w-24 text-[12px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="member">Member</SelectItem><SelectItem value="admin">Admin</SelectItem></SelectContent></Select>
+                <Select value={m.role} onValueChange={(v) => setRoleM.mutate({ id: m.id, role: v as GivenRole })}><SelectTrigger className="h-7 w-24 text-[12px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="member">Member</SelectItem><SelectItem value="admin">Admin</SelectItem><SelectItem value="mailbox">Mailbox</SelectItem></SelectContent></Select>
               )}
               <span className="hidden w-24 text-right text-[12px] text-muted-foreground sm:block">{dateOnly(m.joinedAt)}</span>
               <DropdownMenu>
@@ -273,12 +282,24 @@ function Members() {
           ))}
         </ul>
       </Section>
-      <Section title="Invite" description="Invite someone by their email address. Admins manage domains, keys, webhooks and members; members use the dashboard.">
+      <Section title="Invite" description="Invite someone by their email address. Admins manage domains, keys, webhooks and members; members use the dashboard; mailbox users get only the inboxes you pick, like a personal work address.">
         <div className="flex flex-wrap gap-2 p-5">
           <Input value={invite} onChange={(e) => setInvite(e.target.value)} placeholder="colleague@acme.com" className="h-9 flex-1" />
-          <Select value={role} onValueChange={(v) => setRole(v as typeof role)}><SelectTrigger className="h-9 w-[120px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="member">Member</SelectItem><SelectItem value="admin">Admin</SelectItem></SelectContent></Select>
-          <Button className="h-9" onClick={() => inv.mutate()} disabled={!invite || inv.isPending}>{inv.isPending && <Loader2 size={13} className="animate-spin" />} Invite</Button>
+          <Select value={role} onValueChange={(v) => setRole(v as typeof role)}><SelectTrigger className="h-9 w-[120px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="member">Member</SelectItem><SelectItem value="admin">Admin</SelectItem><SelectItem value="mailbox">Mailbox</SelectItem></SelectContent></Select>
+          <Button className="h-9" onClick={() => inv.mutate()} disabled={!invite || inv.isPending || (role === "mailbox" && !inboxIds.length)}>{inv.isPending && <Loader2 size={13} className="animate-spin" />} Invite</Button>
         </div>
+        {role === "mailbox" && (
+          <div className="border-t border-border px-5 py-4">
+            <div className="mb-2 text-[12.5px] text-muted-foreground">Inboxes they get. They see these and nothing else; make an inbox private (in its settings) so only its people read it.</div>
+            <div className="flex flex-wrap gap-1.5">
+              {allInboxes.data?.map((i) => {
+                const on = inboxIds.includes(i.id);
+                return <button key={i.id} type="button" onClick={() => setInboxIds(on ? inboxIds.filter((x) => x !== i.id) : [...inboxIds, i.id])} className={cn("mono inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[12px]", on ? "border-foreground bg-foreground text-white" : "border-border hover:border-foreground/40")}>{i.private && <Lock size={10} />}{i.address}</button>;
+              })}
+              {allInboxes.data?.length === 0 && <span className="text-[12.5px] text-muted-foreground">Create an inbox first.</span>}
+            </div>
+          </div>
+        )}
         {link && (
           <div className="border-t border-border px-5 py-4">
             <div className="text-[12.5px] text-muted-foreground">Send this link to <span className="font-medium text-foreground">{link.email}</span>. It works once and expires in two weeks; it is not shown again.</div>
@@ -299,20 +320,21 @@ function AuditLog() {
   return (
     <Section title="Audit log" description="Who changed what in this account, from the dashboard or the API, kept for 90 days.">
       {!q.data ? <Loading /> : q.data.length === 0 ? <div className="px-5 py-8 text-center text-[13px] text-muted-foreground">Nothing recorded yet.</div> : (
-        <table className="w-full text-[13px]">
-          <thead><tr className="border-b border-border bg-canvas/60 text-left text-[11.5px] text-muted-foreground"><th className="px-5 py-2 font-medium">When</th><th className="px-3 py-2 font-medium">Who</th><th className="px-3 py-2 font-medium">Action</th><th className="hidden px-3 py-2 font-medium md:table-cell">Target</th><th className="hidden px-5 py-2 font-medium lg:table-cell">Details</th></tr></thead>
-          <tbody className="divide-y divide-border">
-            {q.data.map((e) => (
-              <tr key={e.id}>
-                <td className="whitespace-nowrap px-5 py-2.5 text-muted-foreground">{relative(e.at)}</td>
-                <td className="px-3 py-2.5">{e.who}</td>
-                <td className="mono px-3 py-2.5 text-[12px]">{e.action}</td>
-                <td className="mono hidden max-w-[220px] truncate px-3 py-2.5 text-[12px] text-muted-foreground md:table-cell">{e.target}</td>
-                <td className="mono hidden max-w-[320px] truncate px-5 py-2.5 text-[11.5px] text-muted-foreground lg:table-cell">{Object.keys(e.meta).length ? JSON.stringify(e.meta) : ""}{e.ip ? ` · ${e.ip}` : ""}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <CardList inset>
+          {q.data.map((e) => {
+            const details = [e.target, Object.keys(e.meta).length ? JSON.stringify(e.meta) : "", e.ip ?? ""].filter(Boolean).join(" · ");
+            return (
+              <CardRow key={e.id} inset
+                title={<span className="mono text-[12.5px]">{e.action}</span>}
+                subtitle={details ? <span className="mono text-[11.5px]">{details}</span> : undefined}
+                stats={[
+                  { label: "Who", value: e.who },
+                  { label: "When", value: relative(e.at), tone: "muted" },
+                ]}
+              />
+            );
+          })}
+        </CardList>
       )}
     </Section>
   );

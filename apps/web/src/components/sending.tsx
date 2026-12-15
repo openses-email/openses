@@ -38,17 +38,24 @@ export function SenderSelector({ domainId, value, onChange }: { domainId: string
         {g.inboxes.map((i) => {
           const all = [i.main, ...i.aliases.map((a) => a.address)];
           const on = all.filter((a) => value.includes(a)).length;
+          // An inbox with no aliases is one row: tick, name, address. With aliases, its addresses are listed under it.
+          if (!i.aliases.length) return (
+            <label key={i.id} className="flex cursor-pointer items-center gap-2.5 px-3 py-2 transition-colors hover:bg-canvas">
+              <Check checked={value.includes(i.main)} onChange={(v) => toggle([i.main], v)} />
+              <span className="min-w-0 truncate text-[13px] font-medium">{i.name}</span>
+              <span className="ml-auto min-w-0 truncate text-[12.5px] text-muted-foreground">{i.main}</span>
+            </label>
+          );
           return (
-            <div key={i.id} className="px-3 py-2">
+            <div key={i.id} className="px-3 py-1.5">
               <label className="flex cursor-pointer items-center gap-2.5 py-1">
                 <Check checked={on === all.length} indeterminate={on > 0 && on < all.length} onChange={(v) => toggle(all, v)} />
                 <span className="text-[13px] font-medium">{i.name}</span>
-                <span className="text-[11.5px] text-muted-foreground">{i.aliases.length ? "Main + all aliases" : ""}</span>
+                <span className="ml-auto text-[11.5px] text-muted-foreground">{on}/{all.length} addresses</span>
               </label>
-              <div className="ml-6 space-y-0.5">
-                <label className="flex cursor-pointer items-center gap-2.5 py-0.5"><Check checked={value.includes(i.main)} onChange={(v) => toggle([i.main], v)} /><span className="mono text-[12.5px]">{i.main}</span><Pill className="px-1.5 py-0 text-[10.5px]">Main</Pill></label>
-                {i.aliases.map((a) => (
-                  <label key={a.address} className="flex cursor-pointer items-center gap-2.5 py-0.5"><Check checked={value.includes(a.address)} onChange={(v) => toggle([a.address], v)} /><span className="mono text-[12.5px]">{a.address}</span><Pill tone="violet" className="px-1.5 py-0 text-[10.5px]">Alias</Pill></label>
+              <div className="ml-[26px] space-y-0.5 pb-1">
+                {all.map((a, k) => (
+                  <label key={a} className="flex cursor-pointer items-center gap-2.5 py-0.5"><Check checked={value.includes(a)} onChange={(v) => toggle([a], v)} /><span className="text-[12.5px] text-foreground/80">{a}</span>{k > 0 && <Pill tone="violet" className="px-1.5 py-0 text-[10.5px]">Alias</Pill>}</label>
                 ))}
               </div>
             </div>
@@ -58,17 +65,17 @@ export function SenderSelector({ domainId, value, onChange }: { domainId: string
           <div className="px-3 py-2">
             <div className="py-1 text-[12px] font-medium text-muted-foreground">Other addresses on this domain</div>
             <div className="ml-6 space-y-0.5">
-              {g.other.map((a) => <label key={a} className="flex cursor-pointer items-center gap-2.5 py-0.5"><Check checked={value.includes(a)} onChange={(v) => toggle([a], v)} /><span className="mono text-[12.5px]">{a}</span><span className="text-[11px] text-muted-foreground">no inbox, replies are lost</span></label>)}
+              {g.other.map((a) => <label key={a} className="flex cursor-pointer items-center gap-2.5 py-0.5"><Check checked={value.includes(a)} onChange={(v) => toggle([a], v)} /><span className="text-[12.5px]">{a}</span><span className="text-[11px] text-muted-foreground">no inbox, replies are lost</span></label>)}
             </div>
           </div>
         )}
-        {customs.map((a) => <label key={a} className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5"><Check checked onChange={(v) => toggle([a], v)} /><span className="mono text-[12.5px]">{a}</span><Pill tone="amber" className="px-1.5 py-0 text-[10.5px]">Custom</Pill></label>)}
+        {customs.map((a) => <label key={a} className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5"><Check checked onChange={(v) => toggle([a], v)} /><span className="text-[12.5px]">{a}</span><Pill tone="amber" className="px-1.5 py-0 text-[10.5px]">Custom</Pill></label>)}
         <div className="flex items-center gap-2 px-3 py-2">
-          <Input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Add another address on this domain or an alias" className="mono h-8 text-[12px]" onKeyDown={(e) => { if (e.key === "Enter" && custom.includes("@")) { toggle([custom.trim()], true); setCustom(""); } }} />
+          <Input value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="Add another address, e.g. team@…" className="h-8 border-transparent bg-transparent px-0 text-[12.5px] shadow-none focus-visible:ring-0" onKeyDown={(e) => { if (e.key === "Enter" && custom.includes("@")) { toggle([custom.trim()], true); setCustom(""); } }} />
           <button type="button" disabled={!custom.includes("@")} onClick={() => { toggle([custom.trim()], true); setCustom(""); }} className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-[12px] hover:bg-muted disabled:opacity-40"><Plus size={12} /> Add</button>
         </div>
       </div>
-      <p className="text-[12px] text-muted-foreground">{value.length} address{value.length === 1 ? "" : "es"} selected. Recipients are spread evenly across them and each recipient gets one copy per step. Aliases added later are not added to existing sends. {g.aliasDomains.length === 0 && "Add alias domains under Domains to spread sending over more domains."}</p>
+      <p className="text-[12px] text-muted-foreground">{value.length} selected · recipients are spread evenly across them.</p>
     </div>
   );
 }

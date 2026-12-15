@@ -28,6 +28,8 @@ export const users = pgTable("users", {
   email: text("email").notNull(),
   name: text("name").notNull(),
   passwordHash: text("password_hash"),
+  /** The profile picture from a sign-in provider (Google), shown as the user's avatar; null shows a default one. */
+  avatarUrl: text("avatar_url"),
   /** Set when the address was proven or vouched for: an invitation link from the owner, or a sign-in method an extension adds. */
   emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
   ...timestamps,
@@ -41,6 +43,22 @@ export const sessions = pgTable("sessions", {
 }, (t) => [index("sessions_user_idx").on(t.userId)]);
 
 /** Fixed-window request counters (lib/rate-limit.ts), keyed by what is being limited. Pruned hourly. */
+/**
+ * Phones that receive push notifications for a user's inboxes (the iOS app). `token` is the APNs
+ * device token; `sessionId` is the app session that registered it, so signing out removes it.
+ */
+export const pushDevices = pgTable("push_devices", {
+  token: text("token").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  accountId: text("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  sessionId: text("session_id").references(() => sessions.id, { onDelete: "cascade" }),
+  platform: text("platform").$type<"ios">().notNull().default("ios"),
+  /** APNs environment the token belongs to: development builds and TestFlight/App Store differ. */
+  sandbox: boolean("sandbox").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("push_devices_user_idx").on(t.userId)]);
+
 export const rateLimits = pgTable("rate_limits", {
   key: text("key").primaryKey(),
   count: integer("count").notNull().default(0),
@@ -84,7 +102,11 @@ export const auditLog = pgTable("audit_log", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("audit_log_account_idx").on(t.accountId, t.createdAt)]);
 
-export const memberRoleEnum = pgEnum("member_role", ["owner", "admin", "member"]);
+/**
+ * `mailbox`: a person with private inboxes only (an employee's own address). They see the
+ * inboxes assigned to them in `inbox_members` and nothing else of the account.
+ */
+export const memberRoleEnum = pgEnum("member_role", ["owner", "admin", "member", "mailbox"]);
 
 export const members = pgTable("members", {
   accountId: text("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
@@ -106,6 +128,8 @@ export const invitations = pgTable("invitations", {
   invitedBy: text("invited_by").references(() => users.id, { onDelete: "set null" }),
   /** SHA-256 of the secret in the invitation link; whoever opens the link may join. */
   tokenHash: text("token_hash"),
+  /** Inboxes the person is given when they join, for the `mailbox` role. */
+  inboxIds: jsonb("inbox_ids").$type<string[]>().notNull().default([]),
   sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -361,7 +385,8 @@ export type EventType =
   | "send" | "delivery" | "open" | "click" | "bounce" | "complaint" | "reject" | "delivery_delay" | "rendering_failure" | "subscription" | "received";
 
 /** One entry of an email's timeline. Kept small on purpose: millions of emails must stay cheap to store. */
-export type TimelineEntry = { type: EventType; at: string; detail?: string };
+/** `automatic` marks an open made by a mail scanner at delivery, which is not the recipient reading it. */
+export type TimelineEntry = { type: EventType; at: string; detail?: string; automatic?: boolean };
 
 // ---------------------------------------------------------------------------
 // Background jobs (scheduled sends, webhook deliveries, sequence steps)
@@ -473,8 +498,21 @@ export const inboxes = pgTable("inboxes", {
   /** Default Reply-To for mail sent from this inbox; null means the inbox address itself. */
   replyTo: text("reply_to"),
   notify: boolean("notify").notNull().default(false),
+  /**
+   * A private inbox is read only by the people assigned to it in `inbox_members`, like a
+   * personal mailbox. Owners and admins can manage it (assign people, delete it) but not read it.
+   */
+  private: boolean("private").notNull().default(false),
   ...timestamps,
 }, (t) => [uniqueIndex("inboxes_domain_local_idx").on(t.domainId, t.localPart)]);
+
+/** Who an inbox is assigned to. Several people may share one inbox, and a person may have several. */
+export const inboxMembers = pgTable("inbox_members", {
+  inboxId: text("inbox_id").notNull().references(() => inboxes.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  accountId: text("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.inboxId, t.userId] }), index("inbox_members_user_idx").on(t.userId)]);
 
 export const threads = pgTable("threads", {
   id: text("id").primaryKey(),
@@ -489,9 +527,65 @@ export const threads = pgTable("threads", {
   unread: boolean("unread").notNull().default(false),
   archived: boolean("archived").notNull().default(false),
   label: text("label"),
+  /** Junk: out of the inbox and its unread count, kept under Spam. Set by triage or by hand. */
+  spam: boolean("spam").notNull().default(false),
+  /** The last sorting decision made for this thread, shown so people can see why it moved. */
+  triage: jsonb("triage").$type<TriageDecision>(),
   lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
   ...timestamps,
 }, (t) => [index("threads_inbox_idx").on(t.inboxId, t.lastMessageAt), index("threads_domain_idx").on(t.domainId)]);
+
+/**
+ * A reply that is written but not sent: one per thread, shared by everyone who reaches the thread.
+ * It is gone once the reply is sent. `source` says who wrote it last, a person or the assistant.
+ */
+export const threadDrafts = pgTable("thread_drafts", {
+  threadId: text("thread_id").primaryKey().references(() => threads.id, { onDelete: "cascade" }),
+  accountId: text("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  text: text("text").notNull(),
+  html: text("html"),
+  source: text("source").$type<"user" | "ai">().notNull().default("user"),
+  /** The person who wrote it last; empty for a draft the assistant or an API key wrote. */
+  authorId: text("author_id").references(() => users.id, { onDelete: "set null" }),
+  ...timestamps,
+}, (t) => [index("thread_drafts_account_idx").on(t.accountId)]);
+
+export type TriageAction = "keep" | "archive" | "spam" | "block";
+/** `failed` marks an attempt the model could not finish; `reason` then says why, and the email stays where it was. */
+export type TriageDecision = { action: TriageAction; label: string | null; reason: string; by: "ai" | "rule"; model?: string; at: string; failed?: boolean };
+
+/**
+ * Inbox triage: a model reads each received email against the account's own instructions and
+ * labels it, archives it, marks it spam or blocks its sender. It runs on the provider key saved
+ * in `ai_settings`; `actions` lists what it is allowed to do beyond keeping the email.
+ */
+export const triageSettings = pgTable("triage_settings", {
+  accountId: text("account_id").primaryKey().references(() => accounts.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  instructions: text("instructions").notNull().default(""),
+  /** Null uses the model chosen for AI writing. */
+  model: text("model"),
+  actions: jsonb("actions").$type<Exclude<TriageAction, "keep">[]>().notNull().default(["archive", "spam"]),
+  labels: jsonb("labels").$type<string[]>().notNull().default(["support", "sales", "billing"]),
+  ...timestamps,
+});
+
+/**
+ * Senders with a fixed outcome. `block`: their mail is not filed at all (the raw message stays in
+ * the bucket). `allow`: triage never moves their mail out of the inbox. `pattern` is an address,
+ * or `@domain` for everyone at a domain.
+ */
+export const senderRules = pgTable("sender_rules", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  pattern: text("pattern").notNull(),
+  kind: text("kind").$type<"block" | "allow">().notNull(),
+  source: text("source").$type<"manual" | "ai">().notNull().default("manual"),
+  reason: text("reason"),
+  hits: integer("hits").notNull().default(0),
+  lastHitAt: timestamp("last_hit_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("sender_rules_account_pattern_idx").on(t.accountId, t.pattern)]);
 
 export const messageDirectionEnum = pgEnum("message_direction", ["in", "out"]);
 
@@ -518,7 +612,7 @@ export const messages = pgTable("messages", {
   subject: text("subject").notNull(),
   text: text("text").notNull().default(""),
   html: text("html"),
-  /** RFC 5322 Message-ID of this message, used to thread replies. */
+  /** RFC 5322 Message-ID of this message, used to thread replies. One email to several inboxes is a row in each, with the same value. */
   messageId: text("message_id"),
   inReplyTo: text("in_reply_to"),
   references: jsonb("references").$type<string[]>().notNull().default([]),
@@ -530,7 +624,7 @@ export const messages = pgTable("messages", {
   attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),
   occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [index("messages_thread_idx").on(t.threadId, t.occurredAt), uniqueIndex("messages_message_id_idx").on(t.accountId, t.messageId)]);
+}, (t) => [index("messages_thread_idx").on(t.threadId, t.occurredAt), index("messages_message_id_idx").on(t.accountId, t.messageId)]);
 
 // ---------------------------------------------------------------------------
 // Contacts, topics, segments, unsubscribe page
@@ -669,6 +763,8 @@ export const sequences = pgTable("sequences", {
   stopOnReply: boolean("stop_on_reply").notNull().default(true),
   stopOnUnsubscribe: boolean("stop_on_unsubscribe").notNull().default(true),
   skipWeekends: boolean("skip_weekends").notNull().default(false),
+  /** With a segment trigger: a contact who no longer matches the segment leaves the sequence. */
+  exitOnLeave: boolean("exit_on_leave").notNull().default(false),
   ...timestamps,
 }, (t) => [index("sequences_domain_idx").on(t.domainId)]);
 
@@ -752,8 +848,13 @@ export type Webhook = typeof webhooks.$inferSelect;
 export type WebhookDelivery = typeof webhookDeliveries.$inferSelect;
 export type Suppression = typeof suppressions.$inferSelect;
 export type Inbox = typeof inboxes.$inferSelect;
+export type InboxMember = typeof inboxMembers.$inferSelect;
+export type PushDevice = typeof pushDevices.$inferSelect;
 export type Thread = typeof threads.$inferSelect;
 export type Message = typeof messages.$inferSelect;
+export type ThreadDraft = typeof threadDrafts.$inferSelect;
+export type TriageSettings = typeof triageSettings.$inferSelect;
+export type SenderRule = typeof senderRules.$inferSelect;
 export type Topic = typeof topics.$inferSelect;
 export type Contact = typeof contacts.$inferSelect;
 export type Segment = typeof segments.$inferSelect;

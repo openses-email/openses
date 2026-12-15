@@ -35,6 +35,8 @@ export interface WebExtension {
   Overlay?: ComponentType;
   /** Extra tabs in Settings. */
   settingsTabs?: { id: string; label: string; Component: ComponentType }[];
+  /** Extra lines about going live, shown in the demo bar, on the last setup step and in the go-live guide. */
+  goLiveNotes?: { bar: string; setup: string; step: string };
   /** Extra sections at the end of Settings › General. */
   SettingsGeneral?: ComponentType;
 }

@@ -4,8 +4,9 @@ import { db } from "@/db";
 import { sendScheduled } from "./emails";
 import { deliver } from "./webhooks";
 import * as broadcasts from "./broadcasts";
-import { runStep } from "./sequences";
+import { enrollAudienceNow, runStep } from "./sequences";
 import * as linkDomains from "./link-domains";
+import { triageThread } from "./triage";
 
 const LOCK_TIMEOUT_MS = 5 * 60_000;
 const BATCH = 100;
@@ -40,9 +41,17 @@ const HANDLERS: Record<string, Handler> = {
     const { domainId } = payload as { domainId: string };
     await linkDomains.removeStep(domainId);
   },
+  "inbox.triage": async (payload) => {
+    const { accountId, threadId } = payload as { accountId: string; threadId: string };
+    await triageThread(accountId, threadId);
+  },
   "sequence.step": async (payload) => {
     const { enrollmentId } = payload as { enrollmentId: string };
     await runStep(enrollmentId);
+  },
+  "sequence.enroll_audience": async (payload) => {
+    const { accountId, sequenceId, perHour } = payload as { accountId: string; sequenceId: string; perHour?: number };
+    await enrollAudienceNow(accountId, sequenceId, { perHour });
   },
 };
 

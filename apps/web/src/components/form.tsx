@@ -9,9 +9,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 export function Field({ label, hint, children, className }: { label: React.ReactNode; hint?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <div className={cn("space-y-1.5", className)}>
-      <Label className="text-[12.5px]">{label}</Label>
+      <Label className="text-[12.5px] font-medium text-foreground/80">{label}</Label>
       {children}
-      {hint && <p className="text-[12px] text-muted-foreground">{hint}</p>}
+      {hint && <p className="text-[12px] leading-snug text-muted-foreground/90">{hint}</p>}
     </div>
   );
 }
@@ -63,7 +63,8 @@ export const isSubdomain = (v: string) => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z
 /** Standard dialog footer with cancel + primary. */
 export function DialogActions({ onCancel, onSubmit, label = "Save", busy, disabled, destructive }: { onCancel: () => void; onSubmit: () => void; label?: string; busy?: boolean; disabled?: boolean; destructive?: boolean }) {
   return (
-    <div className="flex justify-end gap-2 pt-1">
+    // Pinned to the bottom of the dialog, so the main button is always in view on a long form.
+    <div className="sticky -bottom-6 z-10 -mx-6 -mb-6 flex justify-end gap-2 border-t border-border bg-white/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-white/85">
       <Button variant="ghost" onClick={onCancel}>Cancel</Button>
       <Button onClick={onSubmit} disabled={disabled || busy} className={cn(destructive && "bg-rose text-white hover:bg-rose/90")}>{busy && <Loader2 size={13} className="animate-spin" />} {label}</Button>
     </div>
@@ -75,7 +76,7 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmW
   const [typed, setTyped] = useState("");
   return (
     <Dialog open={open} onOpenChange={(v) => { onOpenChange(v); if (!v) setTyped(""); }}>
-      <DialogContent className="sm:max-w-[420px]">
+      <DialogContent className="sm:max-w-[520px]">
         <DialogHeader><DialogTitle>{title}</DialogTitle>{description && <DialogDescription>{description}</DialogDescription>}</DialogHeader>
         {confirmWord && (
           <Field label={<>Type <span className="mono font-medium text-foreground">{confirmWord}</span> to confirm</>}>

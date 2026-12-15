@@ -14,6 +14,7 @@ export interface AiModel { id: string; name: string }
 /** Stays under the API's own 30-second limit, so a slow model fails with a clear message. */
 const TIMEOUT_MS = 25_000;
 const MAX_OUTPUT_TOKENS = 4096;
+const JSON_OUTPUT_TOKENS = 2048;
 const MAX_MESSAGES = 12;
 const MAX_MESSAGE_CHARS = 4000;
 
@@ -70,14 +71,14 @@ function providerError(provider: AiProvider, status: number | undefined, detail:
   return new ApiError(502, "ai_provider_error", `${name} returned an error${detail ? `: ${detail.slice(0, 200)}` : ""}`);
 }
 
-async function openAiCompatible<T>(provider: Exclude<AiProvider, "anthropic">, key: string, path: string, body?: unknown): Promise<T> {
+async function openAiCompatible<T>(provider: Exclude<AiProvider, "anthropic">, key: string, path: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${OPENAI_COMPATIBLE[provider].base}${path}`, {
       method: body ? "POST" : "GET",
       headers: { authorization: `Bearer ${key}`, ...(body ? { "content-type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw providerError(provider, undefined, "");
@@ -116,33 +117,74 @@ export async function listModels(accountId: string, provider: AiProvider, apiKey
     .map((m) => ({ id: m.id, name: m.id }));
 }
 
+interface CompleteOptions {
+  /** Another model of the same provider, for work that wants a faster one than writing does. */
+  model?: string;
+  maxTokens?: number;
+  timeoutMs?: number;
+  /** Ask for a JSON object where the provider has a switch for it; the prompt must ask for JSON too. */
+  json?: boolean;
+}
+
 /** One prompt in, the model's text out. */
-async function complete(settings: AiSettings, system: string, user: string): Promise<string> {
+async function complete(settings: AiSettings, system: string, user: string, opts: CompleteOptions = {}): Promise<string> {
   const key = open(settings.apiKeyEnc);
+  const model = opts.model?.trim() || settings.model;
+  const timeout = opts.timeoutMs ?? TIMEOUT_MS;
   let text: string;
+  let cutShort = false;
   if (settings.provider === "anthropic") {
     try {
-      const res = await new Anthropic({ apiKey: key, timeout: TIMEOUT_MS, maxRetries: 0 }).messages.create({
-        model: settings.model,
-        max_tokens: MAX_OUTPUT_TOKENS,
+      const res = await new Anthropic({ apiKey: key, timeout, maxRetries: 0 }).messages.create({
+        model,
+        max_tokens: opts.maxTokens ?? MAX_OUTPUT_TOKENS,
         system,
         messages: [{ role: "user", content: user }],
       });
       if (res.stop_reason === "refusal") throw new ApiError(422, "ai_refused", "The model declined to write this. Try a different hint.");
       text = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+      cutShort = res.stop_reason === "max_tokens";
     } catch (err) {
       throw anthropicError(err);
     }
   } else {
-    const res = await openAiCompatible<{ choices: { message: { content: string | null } }[] }>(settings.provider, key, "/chat/completions", {
-      model: settings.model,
+    const res = await openAiCompatible<{ choices: { finish_reason?: string; message: { content: string | null } }[] }>(settings.provider, key, "/chat/completions", {
+      model,
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
-    });
+      ...(opts.json ? { response_format: { type: "json_object" } } : {}),
+    }, timeout);
     text = res.choices[0]?.message.content ?? "";
+    cutShort = res.choices[0]?.finish_reason === "length";
   }
   text = text.trim();
-  if (!text) throw new ApiError(502, "ai_empty", "The model returned nothing. Try again.");
+  if (!text) throw new ApiError(502, "ai_empty", cutShort ? "The model ran out of room before it answered. Try again." : "The model returned nothing. Try again.");
   return text;
+}
+
+/**
+ * A short JSON answer from the account's provider, for jobs that sort rather than write. Returns
+ * the parsed object, or throws when the model did not produce one.
+ */
+export async function completeJson(settings: AiSettings, system: string, user: string, opts: { model?: string; timeoutMs?: number } = {}): Promise<unknown> {
+  // Room to spare: a model that thinks before it answers spends output tokens on that first.
+  const ask = async () => {
+    const out = await complete(settings, system, user, { ...opts, maxTokens: JSON_OUTPUT_TOKENS, json: true });
+    const start = out.indexOf("{");
+    const end = out.lastIndexOf("}");
+    if (start < 0 || end <= start) throw new ApiError(502, "ai_bad_answer", "The model did not answer in the expected format.");
+    try {
+      return JSON.parse(out.slice(start, end + 1)) as unknown;
+    } catch {
+      throw new ApiError(502, "ai_bad_answer", "The model did not answer in the expected format.");
+    }
+  };
+  try {
+    return await ask();
+  } catch (err) {
+    // An empty or malformed answer is often a one-off; a second go costs little.
+    if (err instanceof ApiError && (err.code === "ai_empty" || err.code === "ai_bad_answer")) return ask();
+    throw err;
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { DefaultAvatar } from "@/components/avatar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Search, Plus, Upload, Users, Filter } from "lucide-react";
@@ -6,7 +7,7 @@ import { toast } from "sonner";
 import { api, type ContactFilter } from "@/lib/api";
 import { useDomain } from "@/lib/domain";
 import { relative, num } from "@/lib/format";
-import { Page, PageHeader, Loading, Empty } from "@/components/page";
+import { Page, PageHeader, Loading, Empty, CardList, CardRow } from "@/components/page";
 import { Pager, parsePage } from "@/components/pager";
 import { Pill } from "@/components/status";
 import { Field, Chips, DialogActions, KvEditor } from "@/components/form";
@@ -96,34 +97,32 @@ function ContactsTab({ domainId, search, set }: { domainId: string; search: Sear
         <Select value={sel(search.source)} onValueChange={(v) => set({ source: un(v) })}><SelectTrigger className="h-9 w-[130px]"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All sources</SelectItem>{SOURCES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select>
         {d && <span className="ml-auto text-[12.5px] text-muted-foreground">{num(d.total)} contacts · {num(d.onTopics)} on topics · {num(d.total - d.onTopics)} none</span>}
       </div>
-      <div className="frame overflow-hidden">
+      <div className="frame overflow-hidden has-[>ul]:overflow-visible has-[>ul]:rounded-none has-[>ul]:border-0 has-[>ul]:bg-transparent has-[>ul]:shadow-none">
         {!q.data ? <Loading /> : rows.length === 0 ? <Empty icon={<Users size={16} />} title="No contacts" description="Create one, import a CSV, or POST /v1/contacts from your app." /> : (
-          <table className="w-full text-[13.5px]">
-            <thead>
-              <tr className="border-b border-border bg-canvas/60 text-left text-[12px] text-muted-foreground">
-                <th className="px-5 py-2.5 font-medium">Contact</th>
-                <th className="hidden px-3 py-2.5 font-medium md:table-cell">Company</th>
-                <th className="hidden px-3 py-2.5 font-medium lg:table-cell">Plan</th>
-                <th className="px-3 py-2.5 font-medium">Topics</th>
-                <th className="hidden px-3 py-2.5 font-medium lg:table-cell">Sequences</th>
-                <th className="hidden px-3 py-2.5 font-medium md:table-cell">Source</th>
-                <th className="px-5 py-2.5 text-right font-medium">Created</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {rows.map((c) => (
-                <tr key={c.id} className="cursor-pointer hover:bg-canvas" onClick={() => navigate({ to: "/contacts/$id", params: { id: c.id } })}>
-                  <td className="px-5 py-2.5"><div className="font-medium">{c.name}</div><div className="text-[12.5px] text-muted-foreground">{c.email}</div></td>
-                  <td className="hidden px-3 py-2.5 text-muted-foreground md:table-cell">{c.company ?? "—"}</td>
-                  <td className="hidden px-3 py-2.5 lg:table-cell">{c.plan && <span className="mono rounded bg-muted px-1.5 py-0.5 text-[11.5px]">{c.plan}</span>}</td>
-                  <td className="px-3 py-2.5"><TopicsCell topics={c.topics.map(topicName)} unsubscribedAt={c.unsubscribedAt} /></td>
-                  <td className="hidden px-3 py-2.5 lg:table-cell">{c.sequences.length ? <Pill tone="violet">{c.sequences.length === 1 ? seqName(c.sequences[0]) : `${c.sequences.length} active`}</Pill> : <span className="text-muted-foreground">—</span>}</td>
-                  <td className="hidden px-3 py-2.5 text-muted-foreground md:table-cell">{c.source}</td>
-                  <td className="px-5 py-2.5 text-right text-muted-foreground">{relative(c.createdAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <CardList>
+            {rows.map((c) => {
+              const shown = c.name?.trim() || c.email;
+              const sub = [shown !== c.email ? c.email : null, c.company].filter(Boolean).join(" · ");
+              return (
+                <CardRow
+                  key={c.id}
+                  onClick={() => navigate({ to: "/contacts/$id", params: { id: c.id } })}
+                  leading={<DefaultAvatar seed={c.email.toLowerCase()} className="h-8 w-8 bg-muted" />}
+                  title={shown}
+                  badges={<>
+                    {c.plan && <span className="rounded bg-muted px-1.5 py-0.5 text-[11.5px]">{c.plan}</span>}
+                    {c.sequences.length > 0 && <Pill tone="violet">{c.sequences.length === 1 ? seqName(c.sequences[0]) : `${c.sequences.length} automations`}</Pill>}
+                  </>}
+                  subtitle={sub || undefined}
+                  stats={[
+                    { label: "Topics", value: <TopicsCell topics={c.topics.map(topicName)} unsubscribedAt={c.unsubscribedAt} /> },
+                    { label: "Source", value: c.source, tone: "muted" },
+                    { label: "Created", value: relative(c.createdAt), tone: "muted" },
+                  ]}
+                />
+              );
+            })}
+          </CardList>
         )}
         {d && <Pager page={d.page} total={d.total} pageSize={d.pageSize} onPage={(page) => navigate({ search: (s) => ({ ...s, page: page > 1 ? page : undefined }) })} />}
       </div>
@@ -138,25 +137,26 @@ function SegmentsTab({ domainId }: { domainId: string }) {
   const topics = useQuery({ queryKey: ["topics", domainId], queryFn: () => api.topics(domainId), enabled: !!domainId });
   const sequences = useQuery({ queryKey: ["sequences", domainId], queryFn: () => api.sequences(domainId), enabled: !!domainId });
   return (
-    <div className="frame overflow-hidden">
-      {!q.data ? <Loading rows={3} /> : q.data.length === 0 ? <Empty icon={<Filter size={16} />} title="No segments" description="A segment is a saved filter: plan is pro, country in EU, subscribed to a topic. Broadcasts send to one." /> : (
-        <table className="w-full text-[13.5px]">
-          <thead>
-            <tr className="border-b border-border bg-canvas/60 text-left text-[12px] text-muted-foreground">
-              <th className="px-5 py-2.5 font-medium">Segment</th><th className="px-3 py-2.5 font-medium">Rules</th><th className="px-3 py-2.5 text-right font-medium">Contacts</th><th className="hidden px-5 py-2.5 text-right font-medium md:table-cell">Updated</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {q.data.map((s) => (
-              <tr key={s.id} className="cursor-pointer hover:bg-canvas" onClick={() => navigate({ to: "/segments/$id", params: { id: s.id } })}>
-                <td className="px-5 py-2.5"><div className="font-medium">{s.name}</div>{s.description && <div className="text-[12.5px] text-muted-foreground">{s.description}</div>}</td>
-                <td className="px-3 py-2.5"><div className="flex flex-wrap gap-1">{s.rules.map((r) => <span key={r.id} className="rounded bg-muted px-1.5 py-0.5 text-[11.5px]">{ruleText(r, topics.data, sequences.data)}</span>)}</div></td>
-                <td className="px-3 py-2.5 text-right">{num(s.count)}</td>
-                <td className="hidden px-5 py-2.5 text-right text-muted-foreground md:table-cell">{relative(s.updatedAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className="frame overflow-hidden has-[>ul]:overflow-visible has-[>ul]:rounded-none has-[>ul]:border-0 has-[>ul]:bg-transparent has-[>ul]:shadow-none">
+      {!q.data ? <Loading rows={3} /> : q.data.length === 0 ? <Empty icon={<Filter size={16} />} title="No segments" description="A segment is a saved filter: plan is pro, country in EU, subscribed to a topic. Campaigns send to one." /> : (
+        <CardList>
+          {q.data.map((s) => (
+            <CardRow
+              key={s.id}
+              onClick={() => navigate({ to: "/segments/$id", params: { id: s.id } })}
+              leading={<span className="flex h-8 w-8 items-center justify-center rounded-full bg-muted text-muted-foreground"><Filter size={14} /></span>}
+              title={s.name}
+              subtitle={<>
+                {s.description && <span className="block">{s.description}</span>}
+                {s.rules.length > 0 && <span className="block">{s.rules.map((r) => ruleText(r, topics.data, sequences.data)).join(" and ")}</span>}
+              </>}
+              stats={[
+                { label: "Contacts", value: num(s.count) },
+                { label: "Updated", value: relative(s.updatedAt), tone: "muted" },
+              ]}
+            />
+          ))}
+        </CardList>
       )}
     </div>
   );
@@ -175,7 +175,7 @@ function NewContactDialog({ open, onOpenChange, domainId }: { open: boolean; onO
   });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[480px]">
+      <DialogContent className="sm:max-w-[600px]">
         <DialogHeader><DialogTitle>New contact</DialogTitle><DialogDescription>Same as POST /v1/contacts. Subscribed to the topics you pick.</DialogDescription></DialogHeader>
         <div className="space-y-3">
           <Field label="Email"><Input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="h-9" placeholder="jane@example.com" autoFocus /></Field>

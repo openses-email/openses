@@ -9,6 +9,13 @@ export default defineConfig({
   envDir: path.resolve(__dirname, "../.."),
   envPrefix: ["VITE_", "GTAG_"],
   plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), react(), tailwindcss()],
-  resolve: { alias: { "@": path.resolve(__dirname, "src") } },
-  server: { proxy: { "^/api/": "http://localhost:6805" } },
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "src"),
+      // The mascot's validator generates code at runtime, which the CSP forbids: see src/lib/ajv-stub.ts.
+      "ajv/dist/2020.js": path.resolve(__dirname, "src/lib/ajv-stub.ts"),
+    },
+  },
+  // API_PROXY lets a second checkout run its own API on another port.
+  server: { proxy: { "^/api/": process.env.API_PROXY ?? "http://localhost:6805" } },
 });
