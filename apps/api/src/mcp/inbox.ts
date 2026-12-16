@@ -42,6 +42,9 @@ async function summaryOf(ctx: Ctx, t: ThreadRow) {
 
 const threadId = z.string().describe("Thread id, thr_…");
 
+/** A kept reply as tools show it. `by` is who wrote it: "ai" (an agent) or "user" (a person). */
+const draftOut = (d: Parameters<typeof threads.serializeDraft>[0]) => ({ text: d.text, by: d.source, updated_at: d.updatedAt.toISOString() });
+
 export const inboxTools = [
   tool({
     name: "inboxes_list",
@@ -80,8 +83,9 @@ export const inboxTools = [
       const offset = a.offset ?? 0;
       // One row more than asked for tells whether another page exists.
       const rows = await threads.listThreads(await keyAccess(ctx), ctx.account.id, mains.map((d) => d.id), { inboxId: inbox?.id, q: a.q, unread: a.unread, archived: a.archived, spam: a.spam, limit: limit + 1, offset });
+      const drafts = await threads.draftsOf(rows.map((t) => t.id));
       return {
-        threads: rows.slice(0, limit).map((t) => threadSummary(threads.serializeThread(t), address.get(t.inboxId))),
+        threads: rows.slice(0, limit).map((t) => ({ ...threadSummary(threads.serializeThread(t), address.get(t.inboxId)), draft_by: drafts.get(t.id)?.source ?? null })),
         next_offset: rows.length > limit ? offset + limit : null,
       };
     },
@@ -102,8 +106,10 @@ export const inboxTools = [
       await assertDomain(ctx, thread.domainId, "thread");
       const t = threads.serializeThread(thread, messages, delivery);
       const shown = a.last ? t.messages.slice(-a.last) : t.messages;
+      const draft = (await threads.draftsOf([thread.id])).get(thread.id);
       return {
         ...(await summaryOf(ctx, t)),
+        draft: draft ? draftOut(draft) : null,
         message_count: t.messages.length,
         messages: shown.map((m) => {
           const text = m.text.replace(/\r\n?/g, "\n");
@@ -138,7 +144,7 @@ export const inboxTools = [
   tool({
     name: "inbox_reply",
     title: "Reply to a conversation",
-    description: "Reply to a conversation as its inbox address. The reply is sent to the other party and added to the thread; the earlier messages are quoted below it automatically, so write only the new text.",
+    description: "Reply to a conversation as its inbox address. The reply is sent to the other party and added to the thread; the earlier messages are quoted below it automatically, so write only the new text. To leave the reply for a person to review and send, use inbox_draft instead.",
     kind: "send",
     access: WRITE,
     input: z.object({
@@ -150,6 +156,26 @@ export const inboxTools = [
       const { thread } = await threads.getThread(await keyAccess(ctx), ctx.account.id, a.thread_id);
       await assertDomain(ctx, thread.domainId, "thread");
       return summaryOf(ctx, threads.serializeThread(await threads.reply(await keyAccess(ctx), ctx.account, thread.id, { text: a.text, html: a.html })));
+    },
+  }),
+  tool({
+    name: "inbox_draft",
+    title: "Save a reply as a draft",
+    description: "Keep a reply to a conversation as a draft without sending it. The person finds it in the conversation's reply box, marked as drafted by AI, and edits or sends it themselves. A conversation has one draft: saving again replaces yours. If a person is already writing a reply there, this fails unless replace is true. Empty text removes the draft.",
+    kind: "write",
+    access: WRITE,
+    input: z.object({
+      thread_id: threadId,
+      text: z.string().max(threads.DRAFT_MAX).describe("Plain-text body of the reply, without the quoted earlier mail. Separate paragraphs with a blank line. Empty removes the draft."),
+      html: z.string().max(threads.DRAFT_MAX).optional().describe("HTML version of the same reply, when formatting matters; text is still required"),
+      replace: z.boolean().optional().describe("Overwrite a draft a person wrote. Only when the user asked for that."),
+    }),
+    run: async (ctx, a) => {
+      const access = await keyAccess(ctx);
+      const { thread } = await threads.getThread(access, ctx.account.id, a.thread_id);
+      await assertDomain(ctx, thread.domainId, "thread");
+      const draft = await threads.saveDraft(access, ctx.account.id, thread.id, { text: a.text, html: a.html, source: "ai", replace: a.replace });
+      return { ...(await summaryOf(ctx, threads.serializeThread(thread))), draft: draft ? draftOut(draft) : null, sent: false };
     },
   }),
   tool({

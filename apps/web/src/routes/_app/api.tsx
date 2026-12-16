@@ -26,7 +26,7 @@ const ACCESS: Record<KeyAccess, { label: string; description: string; icon: Reac
 };
 const TOOLS: [string, string, KeyAccess[]][] = [
   ["emails_send", "Send an email from a verified domain", ["full", "send"]], ["emails_search", "Search the log by recipient, status, tag, date", ["full", "read"]], ["emails_get", "Full timeline of one email", ["full", "read"]],
-  ["inbox_threads", "List threads, optionally unread only", ["full", "read"]], ["inbox_read", "Read a thread with all messages", ["full", "read"]], ["inbox_reply", "Reply as the inbox address", ["full"]],
+  ["inbox_threads", "List threads, optionally unread only", ["full", "read"]], ["inbox_read", "Read a thread with all messages", ["full", "read"]], ["inbox_draft", "Save a reply as a draft for a person to send", ["full"]], ["inbox_reply", "Reply as the inbox address", ["full"]],
   ["contacts_search", "Find contacts by email, name, property", ["full", "read"]], ["contacts_upsert", "Create or update a contact and properties", ["full"]],
   ["automations_enroll", "Enroll a contact in an automation", ["full"]], ["automations_stop", "Stop a contact's automation", ["full"]],
   ["templates_upsert", "Create or update a template", ["full"]], ["domains_status", "DNS and verification state", ["full", "read"]], ["account_health", "Quota, sandbox, bounce and complaint rates", ["full", "read"]],

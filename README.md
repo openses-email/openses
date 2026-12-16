@@ -216,7 +216,8 @@ under `/v1`.
   `exit_on_leave` a contact who stops matching the segment is taken out. `/v1/sequences/*` still
   works as an alias.
 - `GET /v1/domains`, `GET /v1/topics`, `GET /v1/inboxes`, `GET /v1/threads`, `GET /v1/threads/:id`,
-  `POST /v1/threads/:id/reply`, `PATCH /v1/threads/:id`.
+  `POST /v1/threads/:id/reply`, `PUT`/`DELETE /v1/threads/:id/draft` (a reply kept for a person to
+  review and send), `PATCH /v1/threads/:id`.
 - `GET`/`POST /v1/suppressions`, `DELETE /v1/suppressions/:email`; `GET`/`POST /v1/webhooks`,
   `DELETE /v1/webhooks/:id` (these need a `full` key that covers every domain).
 

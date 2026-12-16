@@ -78,7 +78,7 @@ export async function draftsOf(threadIds: string[]): Promise<Map<string, ThreadD
 
 export const DRAFT_MAX = 200_000;
 
-export interface DraftInput { text: string; html?: string; source?: "user" | "ai"; authorId?: string | null }
+export interface DraftInput { text: string; html?: string; source?: "user" | "ai"; authorId?: string | null; /** For source "ai": replace a draft a person wrote. */ replace?: boolean }
 
 /**
  * Keeps a reply to the thread without sending it, replacing the one kept before: a thread has one
@@ -89,6 +89,10 @@ export async function saveDraft(access: InboxAccess, accountId: string, threadId
   if (!input.text.trim()) {
     await db.delete(threadDrafts).where(eq(threadDrafts.threadId, thread.id));
     return null;
+  }
+  if (input.source === "ai" && !input.replace) {
+    const [kept] = await db.select().from(threadDrafts).where(eq(threadDrafts.threadId, thread.id));
+    if (kept && kept.source === "user") throw ApiError.badRequest("draft_exists", "someone is already writing a reply to this conversation; pass replace to overwrite their draft");
   }
   const values = { text: input.text, html: input.html ?? null, source: input.source ?? "user" as const, authorId: input.authorId ?? null };
   const [row] = await db.insert(threadDrafts).values({ threadId: thread.id, accountId, ...values })

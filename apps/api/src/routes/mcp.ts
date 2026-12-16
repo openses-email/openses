@@ -31,6 +31,7 @@ const INSTRUCTIONS = [
   "Tools that read (search, list) cover every domain of the account unless `domain` names one. Tools that create something need `domain` when the key reaches more than one; domains_status lists them.",
   "emails_send is for one-off and transactional email. To write to a person from an inbox so that their answer comes back to it, use inbox_compose or inbox_reply.",
   "Tools that send email reach real people: send only what the user asked for.",
+  "When triaging an inbox, or when the user has not asked you to send, write replies with inbox_draft: the draft waits in the conversation for a person to review and send.",
 ].join(" ");
 
 // ---------------------------------------------------------------------------

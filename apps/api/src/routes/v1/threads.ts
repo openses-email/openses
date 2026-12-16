@@ -55,9 +55,11 @@ async function threadFor(c: Context<AppEnv>): Promise<Found> {
 async function detail(scope: Scope, { thread, messages, delivery }: Found) {
   const t = threads.serializeThread(thread, messages, delivery);
   const access = await keyAccess(scope);
+  const draft = (await threads.draftsOf([thread.id])).get(thread.id);
   const link = (messageId: string, index: number) => threads.attachmentLink(access, scope.account.id, thread.id, messageId, index, true).catch(() => null);
   return {
     ...summary(t, (await addresses(scope)).get(t.inboxId)),
+    draft: draft ? draftOut(draft) : null,
     messages: await Promise.all(t.messages.map(async (m) => ({
       id: m.id, direction: m.direction, from: m.from, from_name: m.fromName || null, to: m.to, cc: m.cc ?? null, at: m.at, text: m.text, html: m.html ?? null,
       attachments: await Promise.all(m.attachments.map((a, index) => ({ ...a, index })).filter((a) => !a.inline).map(async (a) => ({
@@ -68,6 +70,8 @@ async function detail(scope: Scope, { thread, messages, delivery }: Found) {
     }))),
   };
 }
+
+const draftOut = (d: Parameters<typeof threads.serializeDraft>[0]) => ({ text: d.text, html: d.html ?? null, by: d.source, updated_at: d.updatedAt.toISOString() });
 
 /** Inbox conversations. Reading a thread here does not mark it read; replying sends real email. */
 export const v1Threads = new Hono<AppEnv>()
@@ -88,6 +92,17 @@ export const v1Threads = new Hono<AppEnv>()
     const access = await keyAccess(scopeOf(c));
     await threads.reply(access, c.get("account"), thread.id, c.req.valid("json"));
     return c.json(await detail(scopeOf(c), await threads.getThread(access, thread.accountId, thread.id)));
+  })
+  // A reply kept without sending: the person finds it in the conversation, marked as drafted by AI.
+  .put("/:id/draft", requireApiKey("send"), validate("json", z.object({ text: z.string().max(threads.DRAFT_MAX), html: z.string().max(threads.DRAFT_MAX).optional(), replace: z.boolean().optional() })), async (c) => {
+    const { thread } = await threadFor(c);
+    const draft = await threads.saveDraft(await keyAccess(scopeOf(c)), thread.accountId, thread.id, { ...c.req.valid("json"), source: "ai" });
+    return c.json({ draft: draft ? draftOut(draft) : null });
+  })
+  .delete("/:id/draft", requireApiKey("send"), async (c) => {
+    const { thread } = await threadFor(c);
+    await threads.discardDraft(await keyAccess(scopeOf(c)), thread.accountId, thread.id);
+    return c.body(null, 204);
   })
   .patch("/:id", requireApiKey("send"), validate("json", z.object({ unread: z.boolean().optional(), archived: z.boolean().optional(), spam: z.boolean().optional(), label: z.string().max(40).nullable().optional() })), async (c) => {
     const { thread } = await threadFor(c);

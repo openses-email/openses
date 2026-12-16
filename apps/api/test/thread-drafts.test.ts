@@ -67,6 +67,11 @@ describe("a draft reply", () => {
   });
 
   it("is replaced, not added to: a thread has one draft", async () => {
+    // An agent does not overwrite what a person is writing unless it is told to.
+    await assert.rejects(threads.saveDraft(SYSTEM_ACCESS, account, thread.one, { text: "Hi Pat, yes it does.", source: "ai" }), /already writing/);
+    assert.equal((await threads.getThread(member, account, thread.one)).draft?.text, "Hi Pat,");
+    await threads.saveDraft(SYSTEM_ACCESS, account, thread.one, { text: "Hi Pat, yes it does.", source: "ai", replace: true });
+    // Its own draft it may rewrite freely, and a person may take it over.
     await threads.saveDraft(SYSTEM_ACCESS, account, thread.one, { text: "Hi Pat, yes it does.", source: "ai" });
     const rows = await db.select().from(schema.threadDrafts).where(eq(schema.threadDrafts.threadId, thread.one));
     assert.equal(rows.length, 1);

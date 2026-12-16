@@ -133,7 +133,7 @@ function InboxLayout() {
                   </div>
                   <div className={cn("mt-0.5 truncate text-[13px]", t.unread ? "text-foreground" : "text-foreground/80")}>{t.subject}</div>
                   <div className="mt-0.5 flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">{t.draft ? <><span className="font-medium text-rose">Draft</span> {t.draft.text}</> : t.snippet}</span>
+                    <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">{t.draft ? <><span className="font-medium text-rose">{t.draft.source === "ai" ? "AI draft" : "Draft"}</span> {t.draft.text}</> : t.snippet}</span>
                     {!search.inbox && ibx && (inboxes.data?.length ?? 0) > 1 && <span className="mono shrink-0 text-[10.5px] text-muted-foreground">{ibx.address.split("@")[0]}@</span>}
                     {t.label && <Pill tone={labelTone(t.label)} className="px-1.5 py-0 text-[10.5px]">{t.label}</Pill>}
                   </div>
@@ -150,7 +150,7 @@ function InboxLayout() {
           })}
           {threads.data && threads.data.rows.length === 0 && <li>{search.q ? <EmptyNote mood="curious" title="No threads match" hint="Try another word or clear the search." />
             : search.spam ? <EmptyNote mood="happy" title="No spam" hint="Nothing suspicious got through." />
-            : search.drafts ? <EmptyNote mood="idle" title="No drafts" hint="Replies you start and leave show up here." />
+            : search.drafts ? <EmptyNote mood="idle" title="No drafts" hint="Replies you start and leave show up here, and so do replies an AI agent drafts for you." />
             : search.sent ? <EmptyNote mood="idle" title="Nothing sent yet" hint="Your replies from this inbox will show up here." />
             : search.archived ? <EmptyNote mood="idle" title="Nothing archived" hint="Archive a thread to clear it from the inbox." />
             : <EmptyNote mood="celebrate" size={64} title="You're all caught up" hint="Every message has been handled. Nice work, enjoy the quiet." />}</li>}
