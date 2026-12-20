@@ -27,11 +27,10 @@ type SectionKey = "home" | "mailbox" | "email" | "contacts" | "setup";
 type NavEntry = { to: string; label: string; icon: Icon; exact?: boolean; module?: keyof Modules; admin?: boolean };
 /**
  * The sidebar has two levels. Level one is the icon rail, in the order people use the product: the
- * mailbox for reading and answering mail, the email the product sends, the people, then what is
+ * email the product sends, the mailbox for reading and answering mail, the people, then what is
  * set up once. Level two is the panel beside it, with the pages (or folders) of the open section.
  */
 const SECTIONS: { key: SectionKey; label: string; short: string; icon: Icon; module?: keyof Modules; paths: string[]; items?: NavEntry[] }[] = [
-  { key: "mailbox", label: "Mailbox", short: "Mailbox", icon: Inbox, module: "inbox", paths: ["/mailbox"] },
   { key: "email", label: "Product email", short: "Email", icon: Send, paths: ["/automations", "/campaigns", "/templates", "/transactional", "/emails"], items: [
     { to: "/", label: "Overview", icon: LayoutDashboard, exact: true },
     { to: "/templates", label: "Templates", icon: GalleryVerticalEnd },
@@ -40,6 +39,7 @@ const SECTIONS: { key: SectionKey; label: string; short: string; icon: Icon; mod
     { to: "/transactional", label: "Transactional", icon: SquareTerminal },
     { to: "/emails", label: "Activity", icon: Activity },
   ] },
+  { key: "mailbox", label: "Mailbox", short: "Mailbox", icon: Inbox, module: "inbox", paths: ["/mailbox"] },
   { key: "contacts", label: "Contacts", short: "Contacts", icon: Users, module: "marketing", paths: ["/contacts", "/segments"] },
   { key: "setup", label: "Setup", short: "Setup", icon: Settings, paths: ["/domains", "/suppressions", "/webhooks", "/api", "/settings"], items: [
     { to: "/domains", label: "Domains", icon: Globe },

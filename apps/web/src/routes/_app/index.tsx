@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, Bar, BarChart } from "recharts";
-import { ArrowUpRight, Send, Inbox, Check, X, Globe, KeyRound, Webhook, Mail } from "lucide-react";
+import { ArrowUpRight, Send, Inbox, Check, X, Globe, KeyRound, Webhook, Mail, Loader2, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { Mascot } from "@/components/mascot";
 import { api } from "@/lib/api";
 import { useDomain } from "@/lib/domain";
 import { compact, num, pct, relative } from "@/lib/format";
@@ -161,26 +163,77 @@ function Checklist({ domainId }: { domainId: string }) {
 
 function PendingDomain() {
   const { domain } = useDomain();
+  const qc = useQueryClient();
+  const check = useMutation({
+    mutationFn: () => api.verifyDomain(domain!.id),
+    onSuccess: (d) => { qc.invalidateQueries({ queryKey: ["domains"] }); toast(d.status === "verified" ? "Verified. You can send now." : "Not yet. We keep checking every 10 minutes."); },
+    onError: () => toast.error("Couldn't reach AWS to check. Try again in a moment."),
+  });
   if (!domain) return null;
-  const missing = domain.records.filter((r) => r.status !== "ok");
+  const total = domain.records.length;
+  const found = domain.records.filter((r) => r.status === "ok").length;
+  const allFound = found === total;
+  // Where the person is: adding records, then waiting for Amazon, then sending.
+  const now = allFound ? 1 : 0;
+  const steps = [
+    { title: "Add the DNS records", body: allFound ? `All ${total} records are in place.` : `${found} of ${total} found. Copy the rest to your DNS provider.` },
+    { title: "Amazon confirms them", body: "Usually a few minutes, sometimes up to 72 hours. We check every 10 minutes, so you can leave this page." },
+    { title: "Send your first email", body: "From the API, SMTP or a campaign. Your numbers show up here." },
+  ];
+  const checked = domain.lastCheckedAt ? relative(domain.lastCheckedAt) : null;
   return (
     <Page>
-      <PageHeader title={domain.name} description="This domain is not verified yet, so nothing can be sent from it." />
-      <Section title="Finish verification">
-        <ol className="divide-y divide-border">
-          {[
-            ["Add the DNS records", `${missing.length} of ${domain.records.length} records are still missing at your DNS provider.`, true],
-            ["Wait for SES to see them", "Usually minutes, up to 72 hours. We check every 10 minutes.", false],
-            ["Send a test email", "Then come back here for numbers.", false],
-          ].map(([t, d, now], i) => (
-            <li key={t as string} className="flex items-start gap-3 px-5 py-3.5">
-              <span className={cn("mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold", now ? "bg-foreground text-white" : "bg-muted text-muted-foreground")}>{i + 1}</span>
-              <div><div className="text-[13.5px] font-medium">{t}</div><div className="text-[12.5px] text-muted-foreground">{d}</div></div>
-            </li>
-          ))}
+      <div className="mx-auto max-w-[680px] py-6">
+        <div className="flex flex-col items-center text-center">
+          <Mascot size={72} state={allFound ? "working" : "curious"} dot="none" />
+          <span className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-amber-soft px-2.5 py-1 text-[12px] font-medium text-amber">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-amber" />{allFound ? "Waiting for Amazon" : "Waiting for DNS"}
+          </span>
+          <h1 className="mt-3 text-[26px] font-semibold tracking-[-0.02em]">Almost ready to send from {domain.name}</h1>
+          <p className="mt-2 max-w-[460px] text-[14.5px] leading-[1.6] text-muted-foreground">
+            {allFound ? "Your records are in. Amazon is confirming them, and this page turns into your dashboard as soon as it does." : "Add a few DNS records so Amazon knows the domain is yours. It takes about five minutes."}
+          </p>
+        </div>
+
+        <ol className="relative mt-9">
+          {steps.map((s, i) => {
+            const done = i < now;
+            const current = i === now;
+            return (
+              <li key={s.title} className="relative flex gap-4 pb-7 last:pb-0">
+                {i < steps.length - 1 && <span aria-hidden className={cn("absolute left-[13px] top-8 h-[calc(100%-28px)] w-px", done ? "bg-brand" : "bg-border")} />}
+                <span className={cn("relative z-10 mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold",
+                  done ? "bg-brand text-white" : current ? "bg-brand-soft text-brand ring-2 ring-brand" : "bg-muted text-muted-foreground")}>
+                  {done ? <Check size={14} strokeWidth={2.5} /> : i + 1}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className={cn("text-[15px] font-medium", !done && !current && "text-muted-foreground")}>{s.title}</div>
+                  <div className="mt-0.5 text-[13.5px] leading-[1.55] text-muted-foreground">{s.body}</div>
+                  {i === 0 && (
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {domain.records.map((r, k) => (
+                        <span key={k} className={cn("inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[12px]",
+                          r.status === "ok" ? "border-brand/25 bg-brand-soft text-brand" : r.status === "wrong" ? "border-rose/30 bg-rose-soft text-rose" : "border-border bg-background text-muted-foreground")}>
+                          {r.status === "ok" ? <Check size={11} strokeWidth={2.5} /> : <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60" />}
+                          {r.purpose} <span className="opacity-60">{r.type}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ol>
-        <div className="flex justify-end border-t border-border px-5 py-3"><Button asChild><Link to="/domains/$id" params={{ id: domain.id }}>Open DNS records <ArrowUpRight size={14} /></Link></Button></div>
-      </Section>
+
+        <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
+          <Button size="lg" asChild><Link to="/domains/$id" params={{ id: domain.id }}>{allFound ? "View DNS records" : "Open DNS records"} <ArrowUpRight size={15} /></Link></Button>
+          <Button size="lg" variant="outline" onClick={() => check.mutate()} disabled={check.isPending}>
+            {check.isPending ? <Loader2 size={15} className="animate-spin" /> : <RefreshCw size={15} />} Check now
+          </Button>
+        </div>
+        {checked && <p className="mt-3 text-center text-[12px] text-muted-foreground">Last checked {checked}</p>}
+      </div>
     </Page>
   );
 }
