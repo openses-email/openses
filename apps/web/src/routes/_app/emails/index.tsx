@@ -42,12 +42,12 @@ export const emailSearch = (s: Record<string, unknown>): EmailSearch => ({
 
 const SOURCE_LABEL: Record<string, string> = { api: "API", dashboard: "Dashboard", sequence: "Automation", broadcast: "Campaign", inbox: "Inbox" };
 
-/** Activity lists every email; with `transactional`, only what apps send through the API or SMTP, plus one-off sends. */
+/** Activity lists every email; with `transactional`, only what apps send through the API, plus one-off sends. */
 export function EmailsPage({ transactional, typeKey }: { transactional?: boolean; typeKey?: string }) {
   const search = useSearch({ strict: false }) as EmailSearch;
   const navigate = useNavigate();
   const { id: domainId, domain } = useDomain();
-  // Transactional: what your app sends through the API or SMTP (codes, receipts, resets), plus one-off sends from here.
+  // Transactional: what your app sends through the API (codes, receipts, resets), plus one-off sends from here.
   const filter: EmailFilter = { q: search.q, status: search.status ?? "all", tag: search.tag, from: search.from, days: search.days, source: transactional ? "api,dashboard" : undefined, type: transactional ? search.type : undefined, page: search.page ?? 1 };
   const q = useQuery({ queryKey: ["emails", domainId, filter], queryFn: () => api.emails(domainId, filter), placeholderData: (p) => p, enabled: !!domainId });
   const tags = useQuery({ queryKey: ["emailTags", domainId], queryFn: () => api.emailTags(domainId), enabled: !!domainId });
@@ -60,7 +60,7 @@ export function EmailsPage({ transactional, typeKey }: { transactional?: boolean
 
   return (
     <Page wide>
-      <PageHeader title={typeName ?? (transactional ? "Transactional" : "Activity")} description={transactional ? <>Emails your app sends from <span className="mono text-foreground">{domain?.name}</span> through the API or SMTP: verification codes, receipts, password resets. Each has its full event timeline.</> : <>Every email sent from <span className="mono text-foreground">{domain?.name}</span> through your SES, with its full event timeline.</>} actions={<Button onClick={() => set({ compose: true })}><Send size={14} /> Send an email</Button>} />
+      <PageHeader title={typeName ?? (transactional ? "Transactional" : "Activity")} description={transactional ? <>Emails your app sends from <span className="mono text-foreground">{domain?.name}</span> through the API: verification codes, receipts, password resets. Each has its full event timeline.</> : <>Every email sent from <span className="mono text-foreground">{domain?.name}</span> through your SES, with its full event timeline.</>} actions={<Button onClick={() => set({ compose: true })}><Send size={14} /> Send an email</Button>} />
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-[280px]">

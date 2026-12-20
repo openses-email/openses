@@ -178,7 +178,7 @@ function PendingDomain() {
   const steps = [
     { title: "Add the DNS records", body: allFound ? `All ${total} records are in place.` : `${found} of ${total} found. Copy the rest to your DNS provider.` },
     { title: "Amazon confirms them", body: "Usually a few minutes, sometimes up to 72 hours. We check every 10 minutes, so you can leave this page." },
-    { title: "Send your first email", body: "From the API, SMTP or a campaign. Your numbers show up here." },
+    { title: "Send your first email", body: "From the API or a campaign. Your numbers show up here." },
   ];
   const checked = domain.lastCheckedAt ? relative(domain.lastCheckedAt) : null;
   return (

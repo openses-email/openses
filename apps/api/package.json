@@ -7,8 +7,7 @@
     "dev": "tsx watch --env-file=../../.env src/server.ts",
     "typecheck": "tsc --noEmit",
     "build": "esbuild src/lambda.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/lambda.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
-    "test": "tsx --test test/*.test.ts",
-    "test:cloud": "tsx --test src/addons/cloud/test/*.test.ts"
+    "test": "tsx --test test/*.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
