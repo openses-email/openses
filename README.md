@@ -253,10 +253,6 @@ Bug reports, fixes and ideas are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md
 the [code of conduct](CODE_OF_CONDUCT.md). Security problems go to security@openses.email, not to
 issues; see [SECURITY.md](SECURITY.md).
 
-<a href="https://github.com/openses-email/openses/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=openses-email/openses" alt="Contributors">
-</a>
-
 ## Sponsor OpenSES
 
 OpenSES is free and has no paid tier in this repository. If it saves you money on email, you can
