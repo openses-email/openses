@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://openses.email/docs
+    about: Setup, the API, the MCP server and the SDKs.
+  - name: SES Academy
+    url: https://openses.email/academy
+    about: Amazon SES production access, sandbox limits, SPF, DKIM and DMARC.
+  - name: Report a security problem
+    url: https://github.com/openses-email/openses/blob/main/SECURITY.md
+    about: Email security@openses.email instead of opening a public issue.

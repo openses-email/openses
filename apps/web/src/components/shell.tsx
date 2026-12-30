@@ -18,6 +18,7 @@ import { ext } from "@/lib/extensions";
 import { Mascot } from "@/components/mascot";
 import { InvitationPrompt } from "@/components/invitation-prompt";
 import { DemoBar, DemoDialog } from "@/components/demo-bar";
+import { useLiveUpdates } from "@/lib/live";
 import { MailShell } from "@/components/mail-menu";
 import { NewInboxDialog, InboxSettingsDialog } from "@/components/inbox-dialogs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -213,6 +214,8 @@ function DomainSwitcher() {
 
 /** Mailbox users get the mail menu; everyone else the dashboard sidebar. The role is fixed for the page's life. */
 export function Shell({ children }: { children: React.ReactNode }) {
+  const { id } = useDomain();
+  useLiveUpdates(isMailbox() ? undefined : id);
   return isMailbox() ? <MailShell>{children}</MailShell> : <TeamShell>{children}</TeamShell>;
 }
 

@@ -1,8 +1,8 @@
 import { createFileRoute, Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { useState } from "react";
-import { Search, Inbox as InboxIcon, Settings2, PenSquare, Plus, RefreshCw, Archive, ArchiveRestore } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Search, Inbox as InboxIcon, Settings2, PenSquare, Plus, RefreshCw, Archive, ArchiveRestore, Check, Mail, MailOpen, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { api, isAdmin, isMailbox } from "@/lib/api";
 import { useDomain } from "@/lib/domain";
 import { num, relative } from "@/lib/format";
@@ -67,6 +67,49 @@ function InboxLayout() {
     await refresh();
     toast(archived ? "Archived" : "Moved to inbox", { action: { label: "Undo", onClick: async () => { await api.updateThread(id, { archived: !archived }); await refresh(); } } });
   };
+  // Several conversations at once: ticked in the list, then archived, marked or moved together.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [working, setWorking] = useState(false);
+  const lastTicked = useRef<string | undefined>(undefined);
+  const view = JSON.stringify([scope, search]);
+  useEffect(() => { setSelected(new Set()); lastTicked.current = undefined; }, [view]);
+  const rows = threads.data?.rows ?? [];
+  const picked = rows.filter((r) => selected.has(r.id));
+  // Shift-click ticks everything between this row and the one ticked before it.
+  const tick = (id: string, range: boolean) => {
+    const next = new Set(selected);
+    const from = rows.findIndex((r) => r.id === lastTicked.current), to = rows.findIndex((r) => r.id === id);
+    if (range && from >= 0 && to >= 0) for (const r of rows.slice(Math.min(from, to), Math.max(from, to) + 1)) next.add(r.id);
+    else if (next.has(id)) next.delete(id);
+    else next.add(id);
+    lastTicked.current = id;
+    setSelected(next);
+  };
+  const bulk = async (patch: Parameters<typeof api.updateThread>[1], done: string, undo?: Parameters<typeof api.updateThread>[1]) => {
+    const ids = picked.map((r) => r.id);
+    const run = async (change: typeof patch) => (await Promise.allSettled(ids.map((id) => api.updateThread(id, change)))).filter((r) => r.status === "rejected").length;
+    setWorking(true);
+    const failed = await run(patch).finally(() => setWorking(false));
+    // A conversation that left this folder is no longer the open one.
+    if (params.threadId && ids.includes(params.threadId) && (patch.archived !== undefined || patch.spam !== undefined || patch.unread)) navigate({ to: "/mailbox", search: (s) => s });
+    setSelected(new Set());
+    await refresh();
+    const n = ids.length - failed;
+    if (failed) toast.error(`${failed} of ${ids.length} could not be changed`);
+    if (n) toast(`${n} ${n === 1 ? "conversation" : "conversations"} ${done}`, undo && !failed ? { action: { label: "Undo", onClick: async () => { await run(undo); await refresh(); } } } : undefined);
+  };
+  // What fits the folder that is open: Archived offers the way back, Spam offers "Not spam".
+  const bulkActions = [
+    ...(search.spam ? [] : [search.archived
+      ? { label: "Move to inbox", icon: ArchiveRestore, run: () => bulk({ archived: false }, "moved to inbox", { archived: true }) }
+      : { label: "Archive", icon: Archive, run: () => bulk({ archived: true }, "archived", { archived: false }) }]),
+    picked.some((r) => r.unread)
+      ? { label: "Mark read", icon: MailOpen, run: () => bulk({ unread: false }, "marked read") }
+      : { label: "Mark unread", icon: Mail, run: () => bulk({ unread: true }, "marked unread") },
+    search.spam
+      ? { label: "Not spam", icon: ShieldCheck, run: () => bulk({ spam: false }, "moved to inbox") }
+      : { label: "Mark as spam", icon: ShieldAlert, run: () => bulk({ spam: true }, "moved to spam", { spam: false }) },
+  ];
   // After a refresh the domain and its inboxes take a moment: show nothing until both are known,
   // instead of an empty "0 inboxes" list that turns into the real one.
   if (!mailbox && (domainLoading || (!!domain && !listed.data))) return null;
@@ -111,7 +154,16 @@ function InboxLayout() {
             <Input key={search.q ?? ""} defaultValue={search.q ?? ""} placeholder="Search threads" className="h-8 pl-9 text-[13px]" onKeyDown={(e) => { if (e.key === "Enter") set({ q: (e.target as HTMLInputElement).value || undefined }); }} />
           </div>
           {/* The folders on one compact line; it scrolls sideways rather than wrapping in a narrow column. */}
-          <div className={cn("mt-2.5 flex items-center gap-1 overflow-x-auto [scrollbar-width:none]", mailbox && "hidden")}>
+          {picked.length > 0 && (
+            <div className="mt-2.5 flex h-[23px] items-center gap-0.5" role="toolbar" aria-label="Selected conversations">
+              <button type="button" onClick={() => setSelected(new Set())} title="Clear selection" aria-label="Clear selection" className="-ml-1 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"><X size={14} /></button>
+              <span className="text-[12.5px] font-medium tabular-nums">{picked.length} selected</span>
+              {picked.length < rows.length && <button type="button" onClick={() => setSelected(new Set(rows.map((r) => r.id)))} className="ml-1.5 text-[12px] text-brand hover:underline">Select all {rows.length}</button>}
+              <span className="flex-1" />
+              {bulkActions.map((a) => <Button key={a.label} variant="ghost" size="icon" className="h-7 w-7 text-foreground/70" title={a.label} aria-label={a.label} disabled={working} onClick={a.run}><a.icon size={14} /></Button>)}
+            </div>
+          )}
+          <div className={cn("mt-2.5 flex items-center gap-1 overflow-x-auto [scrollbar-width:none]", (mailbox || picked.length > 0) && "hidden")}>
             {([["all", "All"], ["unread", "Unread"], ["drafts", "Drafts"], ["sent", "Sent"], ["archived", "Archived"], ["spam", "Spam"]] as const).map(([k, l]) => {
               const active = k === "all" ? !search.unread && !search.archived && !search.spam && !search.sent && !search.drafts : !!search[k];
               // Every folder shows how many it holds; All shows the total in the list when no other folder is open.
@@ -124,12 +176,12 @@ function InboxLayout() {
           {threads.data?.rows.map((t) => {
             const ibx = inboxes.data?.find((i) => i.id === t.inboxId);
             return (
-              <li key={t.id} className="group relative">
+              <li key={t.id} className={cn("group relative", selected.has(t.id) && "bg-brand/[0.06]")}>
                 <Link to="/mailbox/$threadId" params={{ threadId: t.id }} search={search} className={cn("block px-4 py-3 transition-colors hover:bg-canvas", params.threadId === t.id && "bg-canvas")}>
                   <div className="flex items-center gap-2">
                     {t.unread && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />}
                     <span className={cn("min-w-0 flex-1 truncate text-[13.5px]", t.unread ? "font-semibold" : "font-medium")}>{t.participants[0]}</span>
-                    <span className="shrink-0 text-[11.5px] text-muted-foreground group-hover:invisible">{relative(t.updatedAt)}</span>
+                    <span className={cn("shrink-0 text-[11.5px] text-muted-foreground group-hover:invisible", picked.length > 0 && "invisible")}>{relative(t.updatedAt)}</span>
                   </div>
                   <div className={cn("mt-0.5 truncate text-[13px]", t.unread ? "text-foreground" : "text-foreground/80")}>{t.subject}</div>
                   <div className="mt-0.5 flex items-center gap-2">
@@ -138,13 +190,21 @@ function InboxLayout() {
                     {t.label && <Pill tone={labelTone(t.label)} className="px-1.5 py-0 text-[10.5px]">{t.label}</Pill>}
                   </div>
                 </Link>
-                {!t.draft && (
-                  <button type="button" title={search.archived ? "Move to inbox" : "Archive"} aria-label={search.archived ? "Move to inbox" : "Archive"}
-                    onClick={() => archive(t.id, !search.archived)}
-                    className="absolute top-2 right-3 hidden h-7 w-7 items-center justify-center rounded-md border border-border bg-white text-foreground/60 shadow-xs transition-colors hover:text-foreground group-hover:flex focus-visible:flex">
-                    {search.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+                {/* On hover: tick the row, or archive it. While rows are ticked, every row keeps its tick box. */}
+                <div className={cn("absolute top-2 right-3 items-center gap-1 group-hover:flex focus-within:flex", picked.length > 0 ? "flex" : "hidden")}>
+                  {!t.draft && picked.length === 0 && (
+                    <button type="button" title={search.archived ? "Move to inbox" : "Archive"} aria-label={search.archived ? "Move to inbox" : "Archive"}
+                      onClick={() => archive(t.id, !search.archived)}
+                      className="flex h-7 w-7 items-center justify-center rounded-md border border-border bg-white text-foreground/60 shadow-xs transition-colors hover:text-foreground">
+                      {search.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+                    </button>
+                  )}
+                  <button type="button" role="checkbox" aria-checked={selected.has(t.id)} title="Select" aria-label={`Select the conversation with ${t.participants[0]}`}
+                    onClick={(e) => tick(t.id, e.shiftKey)}
+                    className={cn("flex h-7 w-7 items-center justify-center rounded-md border shadow-xs transition-colors", selected.has(t.id) ? "border-brand bg-brand text-white" : "border-border bg-white text-foreground/20 hover:text-foreground/60")}>
+                    <Check size={14} strokeWidth={2.5} />
                   </button>
-                )}
+                </div>
               </li>
             );
           })}

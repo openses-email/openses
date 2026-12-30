@@ -166,6 +166,8 @@ export const api = {
   },
   dismissChecklist: async () => { try { localStorage.setItem("openses.checklist.dismissed", "1"); } catch { /* ignore */ } },
   // ----- overview -----
+  /** Fingerprints of what changed since last time; see lib/live.ts. */
+  pulse: async (domainId?: string) => http.get<Record<string, string>>("/pulse", domainId ? { domainId } : {}),
   overview: async (domainId: string) => http.get<{ days: DayStat[]; activity: ActivityItem[]; region: Region; domain: Domain }>(`/overview/${domainId}`),
   stats: async (domainId: string) => http.get<{ sent: number; sentDelta: number; deliveredRate: number; deliveredDelta: number; openRate: number; openDelta: number; bounceRate: number; bounceDelta: number; complaints: number; unread: number }>(`/stats/${domainId}`),
   // ----- emails -----

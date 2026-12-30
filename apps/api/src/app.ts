@@ -11,6 +11,7 @@ import { ext } from "@/extensions";
 import { domainRoutes } from "@/routes/app/domains";
 import { emailRoutes } from "@/routes/app/emails";
 import { overviewRoutes } from "@/routes/app/overview";
+import { pulseRoutes } from "@/routes/app/pulse";
 import { apiKeyRoutes } from "@/routes/app/api-keys";
 import { templateRoutes } from "@/routes/app/templates";
 import { webhookRoutes } from "@/routes/app/webhooks";
@@ -70,6 +71,7 @@ export function createApp() {
     .use("*", mailboxGate)
     .route("/", accountRoutes)
     .route("/", overviewRoutes)
+    .route("/", pulseRoutes)
     .route("/domains", domainRoutes)
     .route("/emails", emailRoutes)
     .route("/api-keys", apiKeyRoutes)

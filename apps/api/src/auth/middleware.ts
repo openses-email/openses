@@ -43,6 +43,7 @@ export function requireAccountWide(what: string) {
  * broadcasts, sequences, domains, API keys, settings, triage, billing) answers 403.
  */
 const MAILBOX_ROUTES: [method: string, path: RegExp][] = [
+  ["GET", /^\/pulse$/],
   ["GET", /^\/inboxes\/?$/],
   ["GET", /^\/inboxes\/[^/]+$/],
   ["*", /^\/threads(\/.*)?$/],

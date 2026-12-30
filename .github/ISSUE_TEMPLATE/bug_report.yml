@@ -1,0 +1,55 @@
+name: Bug report
+description: Something in OpenSES does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Security problems go to security@openses.email, not here (see SECURITY.md).
+        Please remove API keys, AWS account ids and customer email addresses from anything you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to …
+        2. Click …
+        3. See …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Install or update (pnpm selfhost)
+        - Domains and DNS
+        - Sending API or SDK
+        - Mailbox
+        - Contacts and segments
+        - Campaigns
+        - Automations
+        - Webhooks
+        - MCP server or AI agents
+        - Dashboard (other)
+        - Docs
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The commit or date you installed from (`git log -1 --format='%h %cs'`).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Output of `pnpm selfhost doctor`, API errors, or a screenshot.
+      render: text

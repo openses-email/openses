@@ -133,18 +133,24 @@ function ThreadView({ threadId }: { threadId: string }) {
     queryFn: async () => (await api.contacts(contactDomain, { q: who })).rows.find((c) => c.email.toLowerCase() === who) ?? null,
     enabled: !!who && !mailbox,
   }).data;
-  // A conversation opens at its latest message, and stays there when a new one arrives.
+  // A conversation opens with the top of its latest message at the top of the view, so a long message
+  // reads from its start; the same when a new message arrives.
   const listRef = useRef<HTMLDivElement>(null);
   const count = t?.messages.length ?? 0;
-  useLayoutEffect(() => {
-    const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-    pinned.current = true;
-  }, [threadId, count]);
-  // HTML messages get their height after they load; the view stays at the end unless the reader scrolled up.
+  // Still where it was placed: false once the reader scrolls.
   const pinned = useRef(true);
-  const onScroll = () => { const el = listRef.current; if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80; };
-  const keepAtEnd = () => { const el = listRef.current; if (el && pinned.current) el.scrollTop = el.scrollHeight; };
+  const placedAt = useRef(0);
+  const toLatest = () => {
+    const el = listRef.current;
+    const last = el?.firstElementChild?.lastElementChild;
+    if (!el || !last) return;
+    el.scrollTop = last.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12;
+    placedAt.current = el.scrollTop;
+  };
+  useLayoutEffect(() => { pinned.current = true; toLatest(); }, [threadId, count]);
+  const onScroll = () => { const el = listRef.current; if (el && Math.abs(el.scrollTop - placedAt.current) > 4) pinned.current = false; };
+  // HTML messages get their height after they load, which moves the latest one: follow it unless the reader scrolled.
+  const keepPlace = () => { if (pinned.current) toLatest(); };
   // Not found: deleted, or in a private inbox this person is not assigned to.
   if (q.isSuccess && !t) return <div className="flex h-full items-center justify-center p-6"><Empty icon={<Lock size={16} />} title="This conversation is not available" description="It was deleted, or it is in a private inbox that is not assigned to you." /></div>;
   if (!t) return <Loading />;
@@ -220,7 +226,7 @@ function ThreadView({ threadId }: { threadId: string }) {
 
       <div ref={listRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-4 py-5 sm:px-5">
         <div className="mx-auto max-w-[720px] space-y-4">
-          {t.messages.map((m) => <Message key={m.id} message={m} onResize={keepAtEnd} linkDelivery={!mailbox} />)}
+          {t.messages.map((m) => <Message key={m.id} message={m} onResize={keepPlace} linkDelivery={!mailbox} />)}
         </div>
       </div>
 

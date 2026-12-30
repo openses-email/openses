@@ -33,17 +33,20 @@ const TIMEZONES = ["UTC", "Europe/Berlin", "Europe/London", "America/New_York", 
 function SettingsPage() {
   const { tab = "general" } = Route.useSearch();
   const navigate = useNavigate({ from: "/settings" });
+  const account = useQuery({ queryKey: ["me"], queryFn: api.me }).data?.account ?? null;
+  // An add-on's tab can be for some accounts only.
+  const hidden = new Set((ext.settingsTabs ?? []).filter((t) => t.show && !t.show(account)).map((t) => t.id));
   return (
     <Page>
       <PageHeader title="Settings" description="Account-wide. Everything here applies to every domain." />
       <Tabs value={tab} onValueChange={(v) => navigate({ search: { tab: v === "general" ? undefined : v } })} className="mb-5">
-        <TabsList className="h-8 max-w-full justify-start overflow-x-auto [scrollbar-width:none]">{TABS.map(([v, l]) => <TabsTrigger key={v} value={v} className="text-[12.5px]">{l}</TabsTrigger>)}</TabsList>
+        <TabsList className="h-8 max-w-full justify-start overflow-x-auto [scrollbar-width:none]">{TABS.filter(([v]) => !hidden.has(v)).map(([v, l]) => <TabsTrigger key={v} value={v} className="text-[12.5px]">{l}</TabsTrigger>)}</TabsList>
       </Tabs>
       {tab === "general" && <General />}
       {tab === "aws" && <Aws />}
       {tab === "members" && <Members />}
       {tab === "ai" && <AiSettingsSection />}
-      {(ext.settingsTabs ?? []).filter((t) => t.id === tab).map(({ id, Component }) => <Component key={id} />)}
+      {(ext.settingsTabs ?? []).filter((t) => t.id === tab && !hidden.has(t.id)).map(({ id, Component }) => <Component key={id} />)}
       {tab === "audit" && <AuditLog />}
     </Page>
   );
